@@ -71,6 +71,54 @@ func (s *Server) handleListConversations(ctx context.Context, _ json.RawMessage)
 	return out, nil
 }
 
+type readConversationArgs struct {
+	ID    string `json:"id"`
+	Agent string `json:"agent,omitempty"`
+	Limit int    `json:"limit,omitempty"`
+}
+
+func (s *Server) handleReadConversation(ctx context.Context, raw json.RawMessage) (any, error) {
+	var a readConversationArgs
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return nil, &invalidArgs{msg: "read_conversation: " + err.Error()}
+	}
+	if a.ID == "" {
+		return nil, &invalidArgs{msg: "read_conversation: 'id' is required"}
+	}
+	if a.Limit < 0 {
+		return nil, &invalidArgs{msg: "read_conversation: 'limit' must be >= 0"}
+	}
+	if a.Limit > 200 {
+		a.Limit = 200
+	}
+	out, err := s.client.ConversationMessages(ctx, a.ID, a.Agent, a.Limit)
+	if err != nil {
+		return nil, fmt.Errorf("read conversation %q: %w", a.ID, err)
+	}
+	if out.Messages == nil {
+		out.Messages = []daemon.ConversationMessage{}
+	}
+	return out, nil
+}
+
+func (s *Server) handleListWorktrees(ctx context.Context, raw json.RawMessage) (any, error) {
+	var a projectArgs
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return nil, &invalidArgs{msg: "list_worktrees: " + err.Error()}
+	}
+	if a.Project == "" {
+		return nil, &invalidArgs{msg: "list_worktrees: 'project' is required"}
+	}
+	out, err := s.client.ListWorktrees(ctx, a.Project)
+	if err != nil {
+		return nil, fmt.Errorf("list worktrees %q: %w", a.Project, err)
+	}
+	if out == nil {
+		out = []daemon.WorktreeInfo{}
+	}
+	return out, nil
+}
+
 // handleGetUsage reports the daemon's default rolling window (5 hours;
 // window_seconds in each summary), and Claude's current session block
 // (claude_block) as the daemon reports it. It takes no window argument, but a
@@ -267,4 +315,100 @@ func (s *Server) handleKillSession(ctx context.Context, raw json.RawMessage) (an
 		return nil, fmt.Errorf("kill %q: %w", a.Name, err)
 	}
 	return map[string]string{"status": "killed", "name": a.Name}, nil
+}
+
+type muteSessionArgs struct {
+	Name  string `json:"name"`
+	Muted *bool  `json:"muted"`
+}
+
+func (s *Server) handleMuteSession(ctx context.Context, raw json.RawMessage) (any, error) {
+	var a muteSessionArgs
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return nil, &invalidArgs{msg: "mute_session: " + err.Error()}
+	}
+	if a.Name == "" || a.Muted == nil {
+		return nil, &invalidArgs{msg: "mute_session: 'name' and 'muted' are required"}
+	}
+	if err := s.client.SetMuted(ctx, a.Name, *a.Muted); err != nil {
+		return nil, fmt.Errorf("mute session %q: %w", a.Name, err)
+	}
+	return map[string]any{"name": a.Name, "muted": *a.Muted}, nil
+}
+
+type setProjectAgentArgs struct {
+	Project string `json:"project"`
+	Agent   string `json:"agent"`
+}
+
+func (s *Server) handleSetProjectAgent(ctx context.Context, raw json.RawMessage) (any, error) {
+	var a setProjectAgentArgs
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return nil, &invalidArgs{msg: "set_project_agent: " + err.Error()}
+	}
+	if a.Project == "" || a.Agent == "" {
+		return nil, &invalidArgs{msg: "set_project_agent: 'project' and 'agent' are required"}
+	}
+	out, err := s.client.SetProjectAgent(ctx, daemon.SetProjectAgentRequest{
+		Project: a.Project,
+		Agent:   a.Agent,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("set project agent %q: %w", a.Project, err)
+	}
+	return out, nil
+}
+
+type createWorktreeArgs struct {
+	Project string `json:"project"`
+	Branch  string `json:"branch"`
+	Agent   string `json:"agent,omitempty"`
+	From    string `json:"from,omitempty"`
+}
+
+func (s *Server) handleCreateWorktree(ctx context.Context, raw json.RawMessage) (any, error) {
+	var a createWorktreeArgs
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return nil, &invalidArgs{msg: "create_worktree: " + err.Error()}
+	}
+	if a.Project == "" || a.Branch == "" {
+		return nil, &invalidArgs{msg: "create_worktree: 'project' and 'branch' are required"}
+	}
+	out, err := s.client.CreateWorktree(ctx, daemon.CreateWorktreeRequest{
+		Project: a.Project,
+		Branch:  a.Branch,
+		Agent:   a.Agent,
+		From:    a.From,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("create worktree %q/%q: %w", a.Project, a.Branch, err)
+	}
+	return out, nil
+}
+
+type removeWorktreeArgs struct {
+	Project     string `json:"project"`
+	Branch      string `json:"branch"`
+	Force       bool   `json:"force,omitempty"`
+	KeepSession bool   `json:"keep_session,omitempty"`
+}
+
+func (s *Server) handleRemoveWorktree(ctx context.Context, raw json.RawMessage) (any, error) {
+	var a removeWorktreeArgs
+	if err := json.Unmarshal(raw, &a); err != nil {
+		return nil, &invalidArgs{msg: "remove_worktree: " + err.Error()}
+	}
+	if a.Project == "" || a.Branch == "" {
+		return nil, &invalidArgs{msg: "remove_worktree: 'project' and 'branch' are required"}
+	}
+	out, err := s.client.RemoveWorktree(ctx, daemon.RemoveWorktreeRequest{
+		Project:     a.Project,
+		Branch:      a.Branch,
+		Force:       a.Force,
+		KeepSession: a.KeepSession,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("remove worktree %q/%q: %w", a.Project, a.Branch, err)
+	}
+	return out, nil
 }

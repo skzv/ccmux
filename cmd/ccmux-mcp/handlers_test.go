@@ -51,6 +51,24 @@ type fakeClient struct {
 	sendKeysCalls  []sendKeysCall
 	killErr        error
 	killCalls      []string
+
+	convMsgsResp     daemon.ConversationMessagesResponse
+	convMsgsErr      error
+	convMsgsCalls    []convMsgCall
+	worktrees        []daemon.WorktreeInfo
+	worktreesErr     error
+	worktreeListProj []string
+	setMutedErr      error
+	setMutedCalls    []muteCall
+	setAgentResp     daemon.SetProjectAgentResponse
+	setAgentErr      error
+	setAgentReq      *daemon.SetProjectAgentRequest
+	createWTResp     daemon.CreateWorktreeResponse
+	createWTErr      error
+	createWTReq      *daemon.CreateWorktreeRequest
+	removeWTResp     daemon.RemoveWorktreeResponse
+	removeWTErr      error
+	removeWTReq      *daemon.RemoveWorktreeRequest
 }
 
 // daemonSessionShorthand keeps test data compact — only the fields
@@ -151,6 +169,46 @@ func (f *fakeClient) SendKeys(_ context.Context, name, keys string) error {
 func (f *fakeClient) Kill(_ context.Context, name string) error {
 	f.killCalls = append(f.killCalls, name)
 	return f.killErr
+}
+
+type convMsgCall struct {
+	ID, Agent string
+	Limit     int
+}
+
+func (f *fakeClient) ConversationMessages(_ context.Context, id, agentID string, limit int) (daemon.ConversationMessagesResponse, error) {
+	f.convMsgsCalls = append(f.convMsgsCalls, convMsgCall{ID: id, Agent: agentID, Limit: limit})
+	return f.convMsgsResp, f.convMsgsErr
+}
+
+func (f *fakeClient) ListWorktrees(_ context.Context, project string) ([]daemon.WorktreeInfo, error) {
+	f.worktreeListProj = append(f.worktreeListProj, project)
+	return f.worktrees, f.worktreesErr
+}
+
+type muteCall struct {
+	Name  string
+	Muted bool
+}
+
+func (f *fakeClient) SetMuted(_ context.Context, name string, muted bool) error {
+	f.setMutedCalls = append(f.setMutedCalls, muteCall{Name: name, Muted: muted})
+	return f.setMutedErr
+}
+
+func (f *fakeClient) SetProjectAgent(_ context.Context, req daemon.SetProjectAgentRequest) (daemon.SetProjectAgentResponse, error) {
+	f.setAgentReq = &req
+	return f.setAgentResp, f.setAgentErr
+}
+
+func (f *fakeClient) CreateWorktree(_ context.Context, req daemon.CreateWorktreeRequest) (daemon.CreateWorktreeResponse, error) {
+	f.createWTReq = &req
+	return f.createWTResp, f.createWTErr
+}
+
+func (f *fakeClient) RemoveWorktree(_ context.Context, req daemon.RemoveWorktreeRequest) (daemon.RemoveWorktreeResponse, error) {
+	f.removeWTReq = &req
+	return f.removeWTResp, f.removeWTErr
 }
 
 // callTool invokes a handler the same way the dispatcher would,
@@ -504,5 +562,87 @@ func TestHandleGetHealth_RoundTrips(t *testing.T) {
 	body, _ := json.Marshal(out)
 	if !strings.Contains(string(body), `"hostname":"mini"`) {
 		t.Errorf("health missing hostname; got %s", body)
+	}
+}
+
+func TestHandleReadConversationAndListWorktrees(t *testing.T) {
+	fake := &fakeClient{
+		convMsgsResp: daemon.ConversationMessagesResponse{
+			Conversation: daemon.Conversation{ID: "conv-123", Agent: "claude"},
+			Messages:     []daemon.ConversationMessage{{Role: "user", Content: "hi"}},
+		},
+		worktrees: []daemon.WorktreeInfo{{Branch: "main", Main: true}, {Branch: "feat/x", Session: "c-app-feat-x"}},
+	}
+	srv := newTestServer(false, fake)
+
+	// read_conversation clamps limit > 200 to 200 and forwards id+agent.
+	out, err := callTool(t, srv, "read_conversation", map[string]any{"id": "conv-123", "agent": "claude", "limit": 999})
+	if err != nil {
+		t.Fatalf("read_conversation: %v", err)
+	}
+	if len(fake.convMsgsCalls) != 1 || fake.convMsgsCalls[0].Limit != 200 || fake.convMsgsCalls[0].Agent != "claude" {
+		t.Fatalf("convMsgsCalls = %+v", fake.convMsgsCalls)
+	}
+	if b, _ := json.Marshal(out); !strings.Contains(string(b), `"content":"hi"`) {
+		t.Errorf("unexpected read_conversation output: %s", b)
+	}
+	if _, err := callTool(t, srv, "read_conversation", map[string]any{}); err == nil {
+		t.Error("read_conversation without id should fail")
+	}
+
+	// list_worktrees forwards project.
+	out, err = callTool(t, srv, "list_worktrees", map[string]any{"project": "app"})
+	if err != nil {
+		t.Fatalf("list_worktrees: %v", err)
+	}
+	if len(fake.worktreeListProj) != 1 || fake.worktreeListProj[0] != "app" {
+		t.Fatalf("worktreeListProj = %v", fake.worktreeListProj)
+	}
+	if b, _ := json.Marshal(out); !strings.Contains(string(b), `"c-app-feat-x"`) {
+		t.Errorf("unexpected list_worktrees output: %s", b)
+	}
+}
+
+func TestHandleNewMutatingTools_ValidateAndForward(t *testing.T) {
+	fake := &fakeClient{
+		setAgentResp: daemon.SetProjectAgentResponse{Project: "app", Agent: "codex"},
+		createWTResp: daemon.CreateWorktreeResponse{Session: "c-app-feat-y", Agent: "codex"},
+		removeWTResp: daemon.RemoveWorktreeResponse{KilledSession: "c-app-feat-y"},
+	}
+	srv := newTestServer(true, fake)
+
+	// mute_session requires both name and explicit muted bool.
+	if _, err := callTool(t, srv, "mute_session", map[string]any{"name": "c-app"}); err == nil {
+		t.Error("mute_session without muted bool should fail")
+	}
+	if _, err := callTool(t, srv, "mute_session", map[string]any{"name": "c-app", "muted": true}); err != nil {
+		t.Fatalf("mute_session: %v", err)
+	}
+	if len(fake.setMutedCalls) != 1 || fake.setMutedCalls[0].Name != "c-app" || !fake.setMutedCalls[0].Muted {
+		t.Fatalf("setMutedCalls = %+v", fake.setMutedCalls)
+	}
+
+	// set_project_agent
+	if _, err := callTool(t, srv, "set_project_agent", map[string]any{"project": "app", "agent": "codex"}); err != nil {
+		t.Fatalf("set_project_agent: %v", err)
+	}
+	if fake.setAgentReq == nil || fake.setAgentReq.Project != "app" || fake.setAgentReq.Agent != "codex" {
+		t.Fatalf("setAgentReq = %+v", fake.setAgentReq)
+	}
+
+	// create_worktree
+	if _, err := callTool(t, srv, "create_worktree", map[string]any{"project": "app", "branch": "feat/y", "agent": "codex", "from": "main"}); err != nil {
+		t.Fatalf("create_worktree: %v", err)
+	}
+	if fake.createWTReq == nil || fake.createWTReq.Branch != "feat/y" || fake.createWTReq.From != "main" {
+		t.Fatalf("createWTReq = %+v", fake.createWTReq)
+	}
+
+	// remove_worktree
+	if _, err := callTool(t, srv, "remove_worktree", map[string]any{"project": "app", "branch": "feat/y", "force": true, "keep_session": true}); err != nil {
+		t.Fatalf("remove_worktree: %v", err)
+	}
+	if fake.removeWTReq == nil || fake.removeWTReq.Branch != "feat/y" || !fake.removeWTReq.Force || !fake.removeWTReq.KeepSession {
+		t.Fatalf("removeWTReq = %+v", fake.removeWTReq)
 	}
 }

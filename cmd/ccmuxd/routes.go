@@ -29,6 +29,7 @@ func (s *server) routes(mux *http.ServeMux) {
 	mux.HandleFunc("/v1/devices", s.handleRegisterDevice)
 	mux.HandleFunc("/v1/devices/test", s.handleTestPush)
 	mux.HandleFunc("/v1/peers", s.handlePeers)
+	mux.HandleFunc("/v1/conversations/", s.handleConversationItem)
 	mux.HandleFunc("/v1/conversations", s.handleConversations)
 	mux.HandleFunc("/v1/usage", s.handleUsage)
 	mux.HandleFunc("/v1/notes/search", s.handleNotesSearch)
