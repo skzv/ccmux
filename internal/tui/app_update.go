@@ -462,6 +462,13 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.projectsM.worktreeMgr = nil
 		return a, nil
 
+	case palettePickMsg:
+		return a.dispatchPalettePick(msg.item)
+
+	case paletteCloseMsg:
+		a.palette.Close()
+		return a, nil
+
 	case renameSessionSubmitMsg:
 		a.sessionsM.renameForm = nil
 		// Route by the row's host: a remote session is renamed through
@@ -817,7 +824,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// and scroll Notes/Agents underneath.
 		if a.attach.active || a.tour.Active() || a.helpOpen || a.usageOpen ||
 			a.convPreview.IsOpen() || a.projectInfoOpen || a.settingsInfoOpen ||
-			a.pair.IsOpen() || a.network.DetailOpen() || a.network.AddFormOpen() ||
+			a.pair.IsOpen() || a.palette.IsOpen() || a.network.DetailOpen() || a.network.AddFormOpen() ||
 			a.matrix.Active() || (a.sshWizard != nil && a.sshWizard.Active()) {
 			return a, nil
 		}
@@ -944,6 +951,13 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return a, nil
 		}
 
+		// Global Ctrl-P quick-jump palette owns every key while open.
+		if a.palette.IsOpen() {
+			var cmd tea.Cmd
+			a.palette, cmd = a.palette.Update(msg)
+			return a, cmd
+		}
+
 		// Usage overlay — `u` or `esc` close it. Same passthrough
 		// model as the help overlay: only the close keys do
 		// anything; everything else is swallowed.
@@ -1019,6 +1033,12 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.helpOpen = true
 			a.helpScroll = 0
 			return a, nil
+		}
+
+		// Ctrl-P opens the global quick-jump / command palette from any
+		// non-modal state.
+		if (msg.String() == "ctrl+p" || keyMatches(msg, a.keys.Palette)) && !a.modalCapturingText() {
+			return a, a.palette.Open(a.styles, a.sessions, a.projects, a.hosts)
 		}
 
 		// `u` opens the usage overlay — only on the Sessions/home
