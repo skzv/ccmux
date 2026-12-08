@@ -351,8 +351,8 @@ Comment the file however you like. When ccmux saves it (a Settings row, `ccmux h
 
 - `ccmux-mcp` ships alongside ccmux in the same install — a Model Context Protocol server agents can plug into to see and act on every session
 - Wire it into Claude Code with `ccmux mcp register` (or press `w` on the Agents → Claude tab; also offered by `ccmux setup`), or by hand: `claude mcp add --scope user ccmux -- ccmux-mcp`. `ccmux mcp unregister` takes it out again (`ccmux uninstall` does that for you). Other MCP-aware clients: point a stdio server at the `ccmux-mcp` binary
-- Read-only by default: `list_sessions`, `read_pane`, `list_projects`, `list_conversations`, `get_usage`, `list_machines`, notes ones, daemon health
-- `--allow-mutate` exposes `spawn_session`, `send_keys`, `kill_session` — opt-in, hidden from `tools/list` until the flag is on
+- Read-only by default: `list_sessions`, `read_pane`, `list_projects`, `list_conversations`, `read_conversation`, `list_worktrees`, `get_usage`, `list_machines`, `list_notes`, `read_note`, `search_notes`, `get_daemon_health`
+- `--allow-mutate` exposes `spawn_session`, `spawn_bare_session`, `send_keys`, `kill_session`, `mute_session`, `set_project_agent`, `create_worktree`, `remove_worktree` — opt-in, hidden from `tools/list` until the flag is on
 - `CCMUX_HOST=mini.tail-xxxxx.ts.net:7474 ccmux-mcp` points it at a tailnet peer's daemon — an agent on the laptop can drive sessions on the Mac mini
 - Full spec: [`docs/01_Specs/04_MCP_Server.md`](docs/01_Specs/04_MCP_Server.md)
 

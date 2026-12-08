@@ -195,13 +195,13 @@ func TestToolsListReadOnly(t *testing.T) {
 		t.Fatalf("decode tools/list: %v", err)
 	}
 	names := names(got.Tools)
-	mustHave := []string{"list_sessions", "read_pane", "list_projects", "list_conversations", "get_usage", "list_machines", "list_notes", "read_note", "search_notes", "get_daemon_health"}
+	mustHave := []string{"list_sessions", "read_pane", "list_projects", "list_conversations", "read_conversation", "list_worktrees", "get_usage", "list_machines", "list_notes", "read_note", "search_notes", "get_daemon_health"}
 	for _, n := range mustHave {
 		if !contains(names, n) {
 			t.Errorf("read-only listing missing %q (got %v)", n, names)
 		}
 	}
-	mustNotHave := []string{"spawn_session", "spawn_bare_session", "send_keys", "kill_session"}
+	mustNotHave := []string{"spawn_session", "spawn_bare_session", "send_keys", "kill_session", "mute_session", "set_project_agent", "create_worktree", "remove_worktree"}
 	for _, n := range mustNotHave {
 		if contains(names, n) {
 			t.Errorf("read-only listing exposed mutating tool %q", n)
@@ -224,7 +224,7 @@ func TestToolsListMutating(t *testing.T) {
 	}
 	_ = json.Unmarshal(body, &got)
 	names := names(got.Tools)
-	for _, n := range []string{"spawn_session", "spawn_bare_session", "send_keys", "kill_session"} {
+	for _, n := range []string{"spawn_session", "spawn_bare_session", "send_keys", "kill_session", "mute_session", "set_project_agent", "create_worktree", "remove_worktree"} {
 		if !contains(names, n) {
 			t.Errorf("mutating listing missing %q (got %v)", n, names)
 		}

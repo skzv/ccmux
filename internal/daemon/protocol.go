@@ -333,6 +333,20 @@ type Conversation struct {
 	Modified time.Time `json:"modified"`          // when the transcript was last written
 }
 
+// ConversationMessage is one user or assistant turn returned by
+// GET /v1/conversations/{id}.
+type ConversationMessage struct {
+	Role      string    `json:"role"`
+	Content   string    `json:"content"`
+	Timestamp time.Time `json:"timestamp,omitzero"`
+}
+
+// ConversationMessagesResponse is returned by GET /v1/conversations/{id}.
+type ConversationMessagesResponse struct {
+	Conversation Conversation          `json:"conversation"`
+	Messages     []ConversationMessage `json:"messages"`
+}
+
 // PairRequest is the body of POST /v1/pair (mobile → daemon).
 type PairRequest struct {
 	Token     string `json:"token"`

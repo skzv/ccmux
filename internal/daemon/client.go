@@ -349,6 +349,28 @@ func (c *Client) Conversations(ctx context.Context) ([]Conversation, error) {
 	return out, nil
 }
 
+// ConversationMessages reads the most recent turns from one past agent
+// conversation identified by ID (or unique prefix). Powers the
+// `read_conversation` MCP tool and remote transcript inspection.
+func (c *Client) ConversationMessages(ctx context.Context, id, agentID string, limit int) (ConversationMessagesResponse, error) {
+	q := url.Values{}
+	if agentID != "" {
+		q.Set("agent", agentID)
+	}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	path := "/v1/conversations/" + url.PathEscape(id)
+	if enc := q.Encode(); enc != "" {
+		path += "?" + enc
+	}
+	var out ConversationMessagesResponse
+	if err := c.getJSON(ctx, path, &out); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
 // Usage returns per-agent token + cost activity over a rolling window.
 // Powers the dashboard's usage panel and the `get_usage` MCP tool.
 func (c *Client) Usage(ctx context.Context) (AgentUsage, error) {

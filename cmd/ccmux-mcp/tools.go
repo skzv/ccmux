@@ -17,6 +17,8 @@ type DaemonClient interface {
 	Preview(ctx context.Context, name string, lines int) (daemon.PreviewResponse, error)
 	Projects(ctx context.Context) ([]daemon.ProjectInfo, error)
 	Conversations(ctx context.Context) ([]daemon.Conversation, error)
+	ConversationMessages(ctx context.Context, id, agentID string, limit int) (daemon.ConversationMessagesResponse, error)
+	ListWorktrees(ctx context.Context, project string) ([]daemon.WorktreeInfo, error)
 	Usage(ctx context.Context) (daemon.AgentUsage, error)
 	Peers(ctx context.Context) ([]daemon.PeerInfo, error)
 	Notes(ctx context.Context, project string) ([]daemon.NoteEntry, error)
@@ -28,6 +30,10 @@ type DaemonClient interface {
 	NewBareSession(ctx context.Context, req daemon.NewBareSessionRequest) (daemon.NewBareSessionResponse, error)
 	SendKeys(ctx context.Context, name, keys string) error
 	Kill(ctx context.Context, name string) error
+	SetMuted(ctx context.Context, name string, muted bool) error
+	SetProjectAgent(ctx context.Context, req daemon.SetProjectAgentRequest) (daemon.SetProjectAgentResponse, error)
+	CreateWorktree(ctx context.Context, req daemon.CreateWorktreeRequest) (daemon.CreateWorktreeResponse, error)
+	RemoveWorktree(ctx context.Context, req daemon.RemoveWorktreeRequest) (daemon.RemoveWorktreeResponse, error)
 }
 
 // Tool describes one MCP tool — its name (registry key), one-line
@@ -87,6 +93,22 @@ func buildTools(s *Server) map[string]Tool {
 			Description: "List past coding-agent conversations (Claude / Codex / Antigravity / Cursor / Pi / Grok) sorted by recency. Each entry has the resumable agent ID, the project, the working directory, and a preview of the first user message.",
 			InputSchema: emptySchema(),
 			Handler:     wrap(s.handleListConversations),
+		},
+		"read_conversation": {
+			Description: "Read recent user and assistant turns from a past coding-agent conversation identified by ID (or unique ID prefix from list_conversations[].id).",
+			InputSchema: object(map[string]any{
+				"id":    stringSchema("conversation ID or unique prefix (from list_conversations[].id)", true),
+				"agent": stringSchema("optional agent filter (claude | codex | antigravity | cursor | …) to disambiguate colliding IDs", false),
+				"limit": numberSchema("maximum number of recent turns to return (default 30, max 200)", false),
+			}, []string{"id"}),
+			Handler: wrap(s.handleReadConversation),
+		},
+		"list_worktrees": {
+			Description: "List Git worktrees for a managed project under the daemon's projects root, enriched with any matching running tmux session and state.",
+			InputSchema: object(map[string]any{
+				"project": stringSchema("project name (from list_projects[].name)", true),
+			}, []string{"project"}),
+			Handler: wrap(s.handleListWorktrees),
 		},
 		"get_usage": {
 			Description: "Get aggregated per-agent token + estimated cost over the daemon's rolling 5-hour window (fixed: takes no arguments). Returns per-agent prompt counts, input/output tokens, and a USD estimate from published API rates, plus claude_block: Claude's current 5-hour subscription session block as the ccmux dashboard's quota bar counts it (active, start, reset_at, prompts, tokens, estimated_cost). Use claude_block for 'how much of my Claude quota is used / when does it reset'.",
@@ -166,6 +188,46 @@ func buildTools(s *Server) map[string]Tool {
 				"name": stringSchema("tmux session name (from list_sessions[].name)", true),
 			}, []string{"name"}),
 			Handler:  wrap(s.handleKillSession),
+			Mutating: true,
+		}
+		t["mute_session"] = Tool{
+			Description: "Silence or re-enable terminal bells and push notifications (Moshi/APNs/FCM) for a session while keeping dashboard state live. Requires ccmux-mcp --allow-mutate.",
+			InputSchema: object(map[string]any{
+				"name":  stringSchema("tmux session name (from list_sessions[].name)", true),
+				"muted": boolSchema("true to mute notifications, false to unmute", true),
+			}, []string{"name", "muted"}),
+			Handler:  wrap(s.handleMuteSession),
+			Mutating: true,
+		}
+		t["set_project_agent"] = Tool{
+			Description: "Set the coding agent recorded in <project>/.ccmux/agent for future sessions in that project. Requires ccmux-mcp --allow-mutate.",
+			InputSchema: object(map[string]any{
+				"project": stringSchema("project name (from list_projects[].name)", true),
+				"agent":   stringSchema("agent ID (claude | codex | antigravity | cursor | …)", true),
+			}, []string{"project", "agent"}),
+			Handler:  wrap(s.handleSetProjectAgent),
+			Mutating: true,
+		}
+		t["create_worktree"] = Tool{
+			Description: "Create (or reuse) a Git worktree at <project>/.worktrees/<branch> and start an isolated coding-agent tmux session inside it. Requires ccmux-mcp --allow-mutate.",
+			InputSchema: object(map[string]any{
+				"project": stringSchema("project name (from list_projects[].name)", true),
+				"branch":  stringSchema("Git branch name to create or check out", true),
+				"agent":   stringSchema("optional agent override (defaults to project's recorded agent)", false),
+				"from":    stringSchema("optional base ref/commit when creating a new branch", false),
+			}, []string{"project", "branch"}),
+			Handler:  wrap(s.handleCreateWorktree),
+			Mutating: true,
+		}
+		t["remove_worktree"] = Tool{
+			Description: "Remove a linked Git worktree under <project>/.worktrees/ and kill its matching tmux session (unless keep_session is true). Never removes the primary checkout. Requires ccmux-mcp --allow-mutate.",
+			InputSchema: object(map[string]any{
+				"project":      stringSchema("project name (from list_projects[].name)", true),
+				"branch":       stringSchema("branch name of the linked worktree to remove", true),
+				"force":        boolSchema("force removal even with uncommitted changes", false),
+				"keep_session": boolSchema("leave any matching tmux session running", false),
+			}, []string{"project", "branch"}),
+			Handler:  wrap(s.handleRemoveWorktree),
 			Mutating: true,
 		}
 	}
