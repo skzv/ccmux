@@ -387,3 +387,61 @@ type SendKeysRequest struct {
 type MuteRequest struct {
 	Muted bool `json:"muted"`
 }
+
+// SetProjectAgentRequest is the body of POST /v1/projects/agent.
+// Updates <project>/.ccmux/agent under the daemon's Projects.Root so
+// subsequent launches on that host use the chosen coding agent.
+type SetProjectAgentRequest struct {
+	Project string `json:"project"`
+	Agent   string `json:"agent"`
+}
+
+// SetProjectAgentResponse is returned by POST /v1/projects/agent.
+type SetProjectAgentResponse struct {
+	Project string `json:"project"`
+	Path    string `json:"path"`
+	Agent   string `json:"agent"`
+	Host    string `json:"host"`
+}
+
+// WorktreeInfo describes one Git worktree belonging to a project, optionally
+// enriched with the tmux session currently running inside it.
+type WorktreeInfo struct {
+	Path         string `json:"path"`
+	Branch       string `json:"branch"`
+	Head         string `json:"head,omitempty"`
+	Main         bool   `json:"main,omitempty"`
+	Session      string `json:"session,omitempty"`
+	SessionState string `json:"session_state,omitempty"`
+}
+
+// CreateWorktreeRequest is the body of POST /v1/worktrees.
+type CreateWorktreeRequest struct {
+	Project string `json:"project"`
+	Branch  string `json:"branch"`
+	Agent   string `json:"agent,omitempty"`
+	From    string `json:"from,omitempty"`
+}
+
+// CreateWorktreeResponse is returned by POST /v1/worktrees.
+type CreateWorktreeResponse struct {
+	Worktree WorktreeInfo `json:"worktree"`
+	Session  string       `json:"session"`
+	Agent    string       `json:"agent"`
+	Host     string       `json:"host"`
+}
+
+// RemoveWorktreeRequest is the body of POST /v1/worktrees/remove.
+type RemoveWorktreeRequest struct {
+	Project     string `json:"project"`
+	Branch      string `json:"branch"`
+	Force       bool   `json:"force,omitempty"`
+	KeepSession bool   `json:"keep_session,omitempty"`
+}
+
+// RemoveWorktreeResponse is returned by POST /v1/worktrees/remove.
+type RemoveWorktreeResponse struct {
+	Worktree      WorktreeInfo `json:"worktree"`
+	KilledSession string       `json:"killed_session,omitempty"`
+	Host          string       `json:"host"`
+}

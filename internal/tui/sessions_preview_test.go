@@ -1,6 +1,9 @@
 package tui
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -59,9 +62,9 @@ func buildPreviewApp(t *testing.T, captureContent string, captureErr error) App 
 // test. Returns the cleanup the test defers (via t.Cleanup).
 func stubCapture(content string, err error) func() {
 	orig := capturePreviewCmd
-	capturePreviewCmd = func(s daemon.SessionState) tea.Cmd {
+	capturePreviewCmd = func(s daemon.SessionState, _ []hostStatus) tea.Cmd {
 		return func() tea.Msg {
-			return previewLoadedMsg{Session: s.Name, Content: content, Err: err}
+			return previewLoadedMsg{Session: s.Name, Host: sessionHostLabel(s), Content: content, Err: err}
 		}
 	}
 	return func() { capturePreviewCmd = orig }
@@ -427,18 +430,42 @@ func TestPreviewSub_TailLinesClampsAndTruncates(t *testing.T) {
 	}
 }
 
-func TestPreviewSub_RemoteSessionUnsupported(t *testing.T) {
-	// A remote session's capture returns the sentinel error (the cross-
-	// host capture isn't wired). The real cmd must produce that error,
-	// not attempt a local tmux capture.
-	cmd := realCapturePreviewCmd(daemon.SessionState{Name: "c-remote", Host: "mini"})
+func TestPreviewSub_RemoteSessionFetchesFromDaemon(t *testing.T) {
+	var sawPath, sawANSI, sawLines string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sawPath = r.URL.Path
+		sawANSI = r.URL.Query().Get("ansi")
+		sawLines = r.URL.Query().Get("lines")
+		_ = json.NewEncoder(w).Encode(daemon.PreviewResponse{
+			Lines:   120,
+			Content: "\x1b[32mremote live output\x1b[0m\n",
+		})
+	}))
+	defer srv.Close()
+
+	addr := strings.TrimPrefix(srv.URL, "http://")
+	hosts := []hostStatus{{Name: "mini", Address: addr, OK: true}}
+	cmd := realCapturePreviewCmd(daemon.SessionState{Name: "c-remote", Host: "mini", HostKey: "mini"}, hosts)
 	msg := cmd()
 	lm, ok := msg.(previewLoadedMsg)
 	if !ok {
 		t.Fatalf("expected previewLoadedMsg, got %T", msg)
 	}
-	if lm.Err == nil {
-		t.Error("remote session preview should return the not-wired sentinel error")
+	if lm.Err != nil {
+		t.Fatalf("remote preview returned unexpected err: %v", lm.Err)
+	}
+	if sawPath != "/v1/sessions/c-remote/preview" || sawANSI != "1" || sawLines != "120" {
+		t.Errorf("request = (%q, ansi=%q, lines=%q), want (/v1/sessions/c-remote/preview, 1, 120)", sawPath, sawANSI, sawLines)
+	}
+	if !strings.Contains(lm.Content, "remote live output") {
+		t.Errorf("content = %q, want remote live output", lm.Content)
+	}
+
+	// Unreachable / unknown host produces a clean error rather than local tmux fallback.
+	missingCmd := realCapturePreviewCmd(daemon.SessionState{Name: "c-remote", Host: "ghost", HostKey: "ghost"}, hosts)
+	missingMsg, ok := missingCmd().(previewLoadedMsg)
+	if !ok || missingMsg.Err == nil {
+		t.Fatalf("expected error for unknown remote host, got %+v", missingMsg)
 	}
 }
 

@@ -199,18 +199,25 @@ func (a App) attachOrCreateRemote(p project.Project, host string) tea.Cmd {
 	)
 }
 
+// findRemoteHost resolves a routing key against a hostStatus slice,
+// skipping the local row (whose name can collide with a tailnet peer's
+// hostname).
+func findRemoteHost(hosts []hostStatus, key string) *hostStatus {
+	for i := range hosts {
+		if !hosts[i].Local && hosts[i].key() == key {
+			return &hosts[i]
+		}
+	}
+	return nil
+}
+
 // lookupRemoteHost returns the remote hostStatus row matching the routing
 // key set by refresh. It resolves session/project identity to the daemon
 // address + ssh dial host pair. The Local row is
 // skipped: its name is this machine's hostname, which a tailnet peer
 // can share, and the peer's rows must still resolve to the peer.
 func (a App) lookupRemoteHost(key string) *hostStatus {
-	for i := range a.hosts {
-		if !a.hosts[i].Local && a.hosts[i].key() == key {
-			return &a.hosts[i]
-		}
-	}
-	return nil
+	return findRemoteHost(a.hosts, key)
 }
 
 // uniqueSessionName is base when no session in sessions has that name,

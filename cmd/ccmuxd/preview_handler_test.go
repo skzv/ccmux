@@ -151,3 +151,33 @@ func TestHandlePreview_ClampsLines(t *testing.T) {
 		}
 	}
 }
+
+func TestHandlePreview_ANSIQueryUsesANSICaptureAndTrimsBlankANSIRows(t *testing.T) {
+	s := &server{cfg: config.Config{}}
+	plainCalled := false
+	ansiCalled := false
+	s.capture = func(context.Context, string, int) (string, error) {
+		plainCalled = true
+		return "plain\n", nil
+	}
+	s.captureANSI = func(context.Context, string, int) (string, error) {
+		ansiCalled = true
+		return "\x1b[32mline1\x1b[0m\n\x1b[33mline2\x1b[0m\n\x1b[0m   \x1b[0m\n\n", nil
+	}
+	rec := httptest.NewRecorder()
+	s.handlePreview(rec, httptest.NewRequest(http.MethodGet, "/v1/sessions/x/preview?lines=2&ansi=1", nil), "x")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d (%s), want 200", rec.Code, rec.Body.String())
+	}
+	if !ansiCalled || plainCalled {
+		t.Fatalf("ansiCalled=%v plainCalled=%v, want true/false", ansiCalled, plainCalled)
+	}
+	var got daemon.PreviewResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	want := "\x1b[32mline1\x1b[0m\n\x1b[33mline2\x1b[0m\n"
+	if got.Content != want {
+		t.Errorf("content = %q, want %q", got.Content, want)
+	}
+}

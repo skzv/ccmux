@@ -20,7 +20,10 @@ func (s *server) routes(mux *http.ServeMux) {
 	// the relationship obvious to a reader.
 	mux.HandleFunc("/v1/sessions/bare", s.createBareSession)
 	mux.HandleFunc("/v1/sessions/", s.handleSessionsItem)
+	mux.HandleFunc("/v1/projects/agent", s.handleProjectAgent)
 	mux.HandleFunc("/v1/projects", s.handleProjects)
+	mux.HandleFunc("/v1/worktrees/remove", s.handleWorktreesRemove)
+	mux.HandleFunc("/v1/worktrees", s.handleWorktrees)
 	mux.HandleFunc("/v1/pair", s.handlePair)
 	mux.HandleFunc("/v1/events", s.handleEvents)
 	mux.HandleFunc("/v1/devices", s.handleRegisterDevice)

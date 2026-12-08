@@ -14,6 +14,7 @@ import (
 
 	"github.com/skzv/ccmux/internal/agent"
 	"github.com/skzv/ccmux/internal/config"
+	"github.com/skzv/ccmux/internal/daemon"
 	"github.com/skzv/ccmux/internal/project"
 	"github.com/skzv/ccmux/internal/tmux"
 	"github.com/skzv/ccmux/internal/worktree"
@@ -55,7 +56,7 @@ func resolveWorktreeProjectDir(cfg config.Config, target string) (string, string
 }
 
 func newWorktreeNewCmd() *cobra.Command {
-	var agentFlag, fromRef string
+	var agentFlag, fromRef, host string
 	var noAttach bool
 	c := &cobra.Command{
 		Use:   "new <project> <branch>",
@@ -66,19 +67,48 @@ func newWorktreeNewCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("load config: %w", err)
 			}
+			branch := strings.TrimSpace(args[1])
+			if strings.TrimSpace(agentFlag) != "" {
+				if _, ok := agent.ParseID(agentFlag); !ok {
+					return fmt.Errorf("unknown agent %q (want %s)", agentFlag, agentIDList())
+				}
+			}
+
+			if !isLocalHost(host) {
+				rh, err := lookupHost(cfg, host)
+				if err != nil {
+					return err
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				res, err := rh.cli.CreateWorktree(ctx, daemon.CreateWorktreeRequest{
+					Project: args[0],
+					Branch:  branch,
+					Agent:   strings.TrimSpace(agentFlag),
+					From:    fromRef,
+				})
+				if err != nil {
+					return rh.remoteErr("create worktree", err)
+				}
+				if err := tmux.CheckTarget(res.Session); err != nil {
+					return fmt.Errorf("%s answered with session %q: %w", rh.name, res.Session, err)
+				}
+				fmt.Fprintf(c.OutOrStdout(), "worktree %s → %s (session %s, agent %s, host %s)\n",
+					safeField(res.Worktree.Branch), safeField(res.Worktree.Path), safeField(res.Session), safeField(res.Agent), safeField(rh.name))
+				if noAttach || !stdinIsTerminal() {
+					return nil
+				}
+				return runForeground(remoteAttachCmd(rh.cfg, res.Session, false))
+			}
+
 			projName, projDir, err := resolveWorktreeProjectDir(cfg, args[0])
 			if err != nil {
 				return err
 			}
-			branch := strings.TrimSpace(args[1])
 
 			var agentID agent.ID
 			if strings.TrimSpace(agentFlag) != "" {
-				parsed, ok := agent.ParseID(agentFlag)
-				if !ok {
-					return fmt.Errorf("unknown agent %q (want %s)", agentFlag, agentIDList())
-				}
-				agentID = parsed
+				agentID, _ = agent.ParseID(agentFlag)
 			} else {
 				agentID = project.ReadAgent(projDir)
 			}
@@ -119,11 +149,13 @@ func newWorktreeNewCmd() *cobra.Command {
 	c.Flags().StringVar(&agentFlag, "agent", "", "agent to launch in the worktree (defaults to the project's agent)")
 	c.Flags().StringVar(&fromRef, "from", "", "optional base ref/commit when creating a new branch")
 	c.Flags().BoolVar(&noAttach, "no-attach", false, "create the worktree and session without attaching")
+	c.Flags().StringVar(&host, "host", "", hostFlagUsage)
 	return c
 }
 
 func newWorktreeListCmd() *cobra.Command {
 	var asJSON bool
+	var host string
 	c := &cobra.Command{
 		Use:   "list <project>",
 		Short: "List Git worktrees for a project",
@@ -132,6 +164,37 @@ func newWorktreeListCmd() *cobra.Command {
 			cfg, err := config.Load()
 			if err != nil {
 				return fmt.Errorf("load config: %w", err)
+			}
+			if !isLocalHost(host) {
+				rh, err := lookupHost(cfg, host)
+				if err != nil {
+					return err
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), remoteOpTimeout)
+				defer cancel()
+				list, err := rh.cli.ListWorktrees(ctx, args[0])
+				if err != nil {
+					return rh.remoteErr("list worktrees", err)
+				}
+				if asJSON {
+					enc := json.NewEncoder(c.OutOrStdout())
+					enc.SetEscapeHTML(false)
+					return enc.Encode(list)
+				}
+				tw := tabwriter.NewWriter(c.OutOrStdout(), 0, 2, 2, ' ', 0)
+				fmt.Fprintln(tw, "BRANCH\tROLE\tSESSION\tPATH")
+				for _, w := range list {
+					role := "worktree"
+					if w.Main {
+						role = "main"
+					}
+					sess := w.Session
+					if sess == "" {
+						sess = "-"
+					}
+					fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", safeField(w.Branch), role, safeField(sess), safeField(w.Path))
+				}
+				return tw.Flush()
 			}
 			_, projDir, err := resolveWorktreeProjectDir(cfg, args[0])
 			if err != nil {
@@ -161,12 +224,14 @@ func newWorktreeListCmd() *cobra.Command {
 		},
 	}
 	c.Flags().BoolVar(&asJSON, "json", false, "output as JSON")
+	c.Flags().StringVar(&host, "host", "", hostFlagUsage)
 	return c
 }
 
 func newWorktreeRemoveCmd() *cobra.Command {
 	var force bool
 	var keepSession bool
+	var host string
 	c := &cobra.Command{
 		Use:   "remove <project> <branch>",
 		Short: "Remove a linked Git worktree and kill its tmux session",
@@ -175,6 +240,26 @@ func newWorktreeRemoveCmd() *cobra.Command {
 			cfg, err := config.Load()
 			if err != nil {
 				return fmt.Errorf("load config: %w", err)
+			}
+			if !isLocalHost(host) {
+				rh, err := lookupHost(cfg, host)
+				if err != nil {
+					return err
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+				defer cancel()
+				res, err := rh.cli.RemoveWorktree(ctx, daemon.RemoveWorktreeRequest{
+					Project:     args[0],
+					Branch:      args[1],
+					Force:       force,
+					KeepSession: keepSession,
+				})
+				if err != nil {
+					return rh.remoteErr("remove worktree", err)
+				}
+				fmt.Fprintf(c.OutOrStdout(), "removed worktree %s (%s) on %s\n",
+					safeField(res.Worktree.Branch), safeField(res.Worktree.Path), safeField(rh.name))
+				return nil
 			}
 			projName, projDir, err := resolveWorktreeProjectDir(cfg, args[0])
 			if err != nil {
@@ -198,5 +283,6 @@ func newWorktreeRemoveCmd() *cobra.Command {
 	}
 	c.Flags().BoolVar(&force, "force", false, "force removal even with uncommitted changes")
 	c.Flags().BoolVar(&keepSession, "keep-session", false, "leave any matching tmux session running")
+	c.Flags().StringVar(&host, "host", "", hostFlagUsage)
 	return c
 }

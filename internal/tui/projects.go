@@ -380,15 +380,6 @@ func (m projectsModel) Update(msg tea.Msg) (projectsModel, tea.Cmd) {
 			return m, tea.Batch(textInputBlink())
 		case km.String() == "w":
 			if sel := m.Selected(); sel != nil {
-				if projectHost(*sel) != "local" {
-					return m, func() tea.Msg {
-						return toastMsg{
-							Text:  tr("worktrees for remote projects not yet supported"),
-							Kind:  toastWarning,
-							Until: time.Now().Add(4 * time.Second),
-						}
-					}
-				}
 				if !sel.HasGit {
 					return m, func() tea.Msg {
 						return toastMsg{
@@ -398,26 +389,32 @@ func (m projectsModel) Update(msg tea.Msg) (projectsModel, tea.Cmd) {
 						}
 					}
 				}
-				f := newWorktreeForm(m.st, *sel, m.agentCommands)
+				host := projectHost(*sel)
+				if host != "local" {
+					hs := findRemoteHost(m.hosts, host)
+					if hs == nil || hs.Address == "" {
+						return m, func() tea.Msg {
+							return toastMsg{
+								Text:  fmt.Sprintf(tr("no reachable daemon for host: %s"), hostLabel(host, m.hosts)),
+								Kind:  toastError,
+								Until: time.Now().Add(5 * time.Second),
+							}
+						}
+					}
+				}
+				f := newWorktreeForm(m.st, *sel, m.hosts, m.agentCommands)
 				m.worktreeForm = &f
 				return m, textinput.Blink
 			}
 		case km.String() == "a":
-			// Switch the selected project's agent. Cycles through the
-			// installed agents in canonical order. Local-host projects
-			// only; remote-project switching would require a daemon
-			// endpoint we don't ship today (tracked under Phase 4).
+			// Switch the selected project's agent. Cycles through
+			// installed agents on local projects or dispatches POST
+			// /v1/projects/agent to the remote peer's ccmuxd.
 			if sel := m.Selected(); sel != nil {
 				if projectHost(*sel) == "local" {
 					return m, switchAgentCmd(*sel, m.agentCommands)
 				}
-				return m, func() tea.Msg {
-					return toastMsg{
-						Text:  tr("agent switch for remote projects not yet supported"),
-						Kind:  toastWarning,
-						Until: time.Now().Add(4 * time.Second),
-					}
-				}
+				return m, switchRemoteAgentCmd(*sel, m.hosts, m.agentCommands)
 			}
 		case keyMatches(km, m.km.Up):
 			if m.cursor > 0 {
@@ -435,11 +432,13 @@ func (m projectsModel) Update(msg tea.Msg) (projectsModel, tea.Cmd) {
 
 // SetProjectAgent reflects a successful agent switch (the `a` key) in
 // the in-memory list so the detail pane shows it before the next
-// refresh lands. The App calls it on projectAgentSwitchedMsg. Only local
-// projects can be switched, hence the host check.
-func (m *projectsModel) SetProjectAgent(path string, id agent.ID) {
+// refresh lands. The App calls it on projectAgentSwitchedMsg.
+func (m *projectsModel) SetProjectAgent(host, path string, id agent.ID) {
+	if host == "" {
+		host = "local"
+	}
 	for i, p := range m.projects {
-		if p.Path == path && projectHost(p) == "local" {
+		if p.Path == path && projectHost(p) == host {
 			m.projects[i].Agent = id
 			return
 		}
@@ -510,7 +509,56 @@ func switchAgentCmd(p project.Project, commands agent.Commands) tea.Cmd {
 			}
 		}
 		return tea.Batch(
-			func() tea.Msg { return projectAgentSwitchedMsg{Path: p.Path, Agent: next} },
+			func() tea.Msg { return projectAgentSwitchedMsg{Host: "local", Path: p.Path, Agent: next} },
+			func() tea.Msg {
+				return toastMsg{
+					Text:  fmt.Sprintf(tr("%s: agent → %s (next session uses this)"), p.Name, agentDisplayName(next)),
+					Kind:  toastSuccess,
+					Until: time.Now().Add(5 * time.Second),
+				}
+			},
+		)()
+	}
+}
+
+// switchRemoteAgentCmd cycles the coding agent recorded for a remote
+// project via POST /v1/projects/agent on that peer's ccmuxd.
+func switchRemoteAgentCmd(p project.Project, hosts []hostStatus, commands agent.Commands) tea.Cmd {
+	host := projectHost(p)
+	hostsCopy := append([]hostStatus(nil), hosts...)
+	return func() tea.Msg {
+		hs := findRemoteHost(hostsCopy, host)
+		if hs == nil || hs.Address == "" {
+			return toastMsg{
+				Text:  fmt.Sprintf(tr("no reachable daemon for host: %s"), hostLabel(host, hostsCopy)),
+				Kind:  toastError,
+				Until: time.Now().Add(5 * time.Second),
+			}
+		}
+		candidates := availableAgentIDs(commands)
+		if len(candidates) < 2 {
+			// Remote peer may have agents installed that aren't on this
+			// thin client; fall back to the core trio so cycling always works.
+			candidates = []agent.ID{agent.IDClaude, agent.IDCodex, agent.IDAntigravity}
+		}
+		next, ok := nextAgent(p.Agent, candidates)
+		if !ok {
+			next = agent.IDClaude
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if _, err := daemon.RemoteClient(hs.Address).SetProjectAgent(ctx, daemon.SetProjectAgentRequest{
+			Project: p.Name,
+			Agent:   string(next),
+		}); err != nil {
+			return toastMsg{
+				Text:  tr("agent switch: ") + err.Error(),
+				Kind:  toastError,
+				Until: time.Now().Add(5 * time.Second),
+			}
+		}
+		return tea.Batch(
+			func() tea.Msg { return projectAgentSwitchedMsg{Host: host, Path: p.Path, Agent: next} },
 			func() tea.Msg {
 				return toastMsg{
 					Text:  fmt.Sprintf(tr("%s: agent → %s (next session uses this)"), p.Name, agentDisplayName(next)),

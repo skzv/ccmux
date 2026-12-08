@@ -782,7 +782,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case projectAgentSwitchedMsg:
 		// Applied straight to the list: neither another active screen
 		// nor a form open over Projects may swallow it.
-		a.projectsM.SetProjectAgent(msg.Path, msg.Agent)
+		a.projectsM.SetProjectAgent(msg.Host, msg.Path, msg.Agent)
 		return a, nil
 
 	case tea.MouseMsg:

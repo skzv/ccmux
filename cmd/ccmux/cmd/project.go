@@ -11,6 +11,7 @@ import (
 	"github.com/skzv/ccmux/internal/agent"
 	"github.com/skzv/ccmux/internal/config"
 	"github.com/skzv/ccmux/internal/conversations"
+	"github.com/skzv/ccmux/internal/daemon"
 	"github.com/skzv/ccmux/internal/project"
 	"github.com/skzv/ccmux/internal/tmux"
 )
@@ -34,27 +35,46 @@ func newProjectCmd() *cobra.Command {
 	return c
 }
 
-// newProjectSetAgentCmd: `ccmux project set-agent <project> <agent>`
+// newProjectSetAgentCmd: `ccmux project set-agent <project> <agent> [--host <name>]`
 // writes <project>/.ccmux/agent atomically so subsequent launches of
 // that project use the chosen coding agent.
 func newProjectSetAgentCmd() *cobra.Command {
-	return &cobra.Command{
+	var host string
+	c := &cobra.Command{
 		Use:   "set-agent <project> <agent>",
 		Short: "Set the coding agent recorded for a project (.ccmux/agent)",
-		Long:  "Record which coding agent ccmux launches for <project> (agents: " + agentIDList() + "). Mirrors pressing 'a' on the Projects screen.",
+		Long:  "Record which coding agent ccmux launches for <project> (agents: " + agentIDList() + "). Mirrors pressing 'a' on the Projects screen. Pass --host to update a project on a configured remote machine.",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(c *cobra.Command, args []string) error {
 			cfg, err := config.Load()
 			if err != nil {
 				return fmt.Errorf("load config: %w", err)
 			}
-			root, err := cliProjectsRoot(cfg)
-			if err != nil {
-				return err
-			}
 			id, ok := agent.ParseID(args[1])
 			if !ok {
 				return fmt.Errorf("unknown agent %q (want %s)", args[1], agentIDList())
+			}
+			if !isLocalHost(host) {
+				rh, err := lookupHost(cfg, host)
+				if err != nil {
+					return err
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), remoteOpTimeout)
+				defer cancel()
+				res, err := rh.cli.SetProjectAgent(ctx, daemon.SetProjectAgentRequest{
+					Project: args[0],
+					Agent:   string(id),
+				})
+				if err != nil {
+					return rh.remoteErr("set project agent", err)
+				}
+				fmt.Fprintf(c.OutOrStdout(), "%s (%s): agent → %s (%s)\n",
+					safeField(res.Project), safeField(rh.name), id, agent.ByID(id).DisplayName())
+				return nil
+			}
+			root, err := cliProjectsRoot(cfg)
+			if err != nil {
+				return err
 			}
 			dir, found := resolveAttachDir(args[0], root)
 			if !found {
@@ -67,6 +87,8 @@ func newProjectSetAgentCmd() *cobra.Command {
 			return nil
 		},
 	}
+	c.Flags().StringVar(&host, "host", "", hostFlagUsage)
+	return c
 }
 
 func runProjectCmd(name string) error {

@@ -309,9 +309,23 @@ func (c *Client) SearchNotes(ctx context.Context, project, query string) ([]Sear
 // render a session card without a full attach, and by ccmux-mcp for the
 // `read_pane` tool.
 func (c *Client) Preview(ctx context.Context, name string, lines int) (PreviewResponse, error) {
+	return c.preview(ctx, name, lines, false)
+}
+
+// PreviewANSI is Preview with `?ansi=1`, requesting tmux ANSI SGR color
+// escape sequences for the TUI's scrollable remote preview pane. Older
+// daemons that ignore the query parameter still return plain text.
+func (c *Client) PreviewANSI(ctx context.Context, name string, lines int) (PreviewResponse, error) {
+	return c.preview(ctx, name, lines, true)
+}
+
+func (c *Client) preview(ctx context.Context, name string, lines int, wantANSI bool) (PreviewResponse, error) {
 	q := url.Values{}
 	if lines > 0 {
 		q.Set("lines", strconv.Itoa(lines))
+	}
+	if wantANSI {
+		q.Set("ansi", "1")
 	}
 	path := "/v1/sessions/" + url.PathEscape(name) + "/preview"
 	if enc := q.Encode(); enc != "" {
@@ -384,6 +398,47 @@ func (c *Client) Rename(ctx context.Context, name, newName string) error {
 func (c *Client) SetMuted(ctx context.Context, name string, muted bool) error {
 	path := "/v1/sessions/" + url.PathEscape(name) + "/mute"
 	return c.post(ctx, path, MuteRequest{Muted: muted}, nil)
+}
+
+// SetProjectAgent updates <project>/.ccmux/agent on this daemon's host.
+func (c *Client) SetProjectAgent(ctx context.Context, req SetProjectAgentRequest) (SetProjectAgentResponse, error) {
+	var out SetProjectAgentResponse
+	if err := c.post(ctx, "/v1/projects/agent", req, &out); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// ListWorktrees returns every Git worktree for the named project on this
+// daemon's host, enriched with any matching running tmux session.
+func (c *Client) ListWorktrees(ctx context.Context, project string) ([]WorktreeInfo, error) {
+	q := url.Values{"project": {project}}
+	var out []WorktreeInfo
+	if err := c.getJSON(ctx, "/v1/worktrees?"+q.Encode(), &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// CreateWorktree creates (or reuses) a Git worktree at
+// <project>/.worktrees/<branch> on this daemon's host and ensures its
+// agent tmux session is running.
+func (c *Client) CreateWorktree(ctx context.Context, req CreateWorktreeRequest) (CreateWorktreeResponse, error) {
+	var out CreateWorktreeResponse
+	if err := c.post(ctx, "/v1/worktrees", req, &out); err != nil {
+		return out, err
+	}
+	return out, nil
+}
+
+// RemoveWorktree removes a linked Git worktree on this daemon's host
+// and (unless KeepSession is true) kills its matching tmux session.
+func (c *Client) RemoveWorktree(ctx context.Context, req RemoveWorktreeRequest) (RemoveWorktreeResponse, error) {
+	var out RemoveWorktreeResponse
+	if err := c.post(ctx, "/v1/worktrees/remove", req, &out); err != nil {
+		return out, err
+	}
+	return out, nil
 }
 
 // Addr returns a human description of this client's target.

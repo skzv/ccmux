@@ -151,6 +151,9 @@ type server struct {
 	// needs-input transition.
 	list    func(ctx context.Context) ([]tmux.Session, error)
 	capture func(ctx context.Context, name string, lines int) (string, error)
+	// captureANSI mirrors capture with ANSI SGR sequences preserved
+	// (`tmux capture-pane -e -p`), used by GET /v1/sessions/{name}/preview?ansi=1.
+	captureANSI func(ctx context.Context, name string, lines int) (string, error)
 	// paneTitle reads the agent CLI's OSC-set title (#{pane_title}) —
 	// a second, higher-quality detection signal alongside capture-pane.
 	// Same shape as capture so tests can inject deterministic titles.
@@ -161,8 +164,9 @@ type server struct {
 	// id: the poll loop's way to read the agent's own pane rather than
 	// whichever one is active (see observe in poll.go). Either left nil
 	// falls back to capture/paneTitle on the session's active pane.
-	panes       func(ctx context.Context, session string) ([]tmux.Pane, error)
-	capturePane func(ctx context.Context, paneID string, lines int) (string, error)
+	panes           func(ctx context.Context, session string) ([]tmux.Pane, error)
+	capturePane     func(ctx context.Context, paneID string, lines int) (string, error)
+	capturePaneANSI func(ctx context.Context, paneID string, lines int) (string, error)
 	// sendKeysPane types into one pane by id, sendKeys into a session's
 	// active pane (tmux.SendKeysPane / tmux.SendKeys; nil means those):
 	// /send-keys reaches the agent's pane through the first and falls
@@ -191,12 +195,13 @@ type server struct {
 	titleRecheckDelay time.Duration
 
 	// Session-handler seams, defaulted to tmux.Has / tmux.Kill /
-	// tmux.Rename so the create/kill/rename handlers' bookkeeping is
-	// unit-testable without a tmux server.
-	has      func(ctx context.Context, name string) (bool, error)
-	kill     func(ctx context.Context, name string) error
-	rename   func(ctx context.Context, oldName, newName string) error
-	setMuted func(ctx context.Context, name string, muted bool) error
+	// tmux.Rename / tmux.NewWithAgent so the create/kill/rename/worktree
+	// handlers' bookkeeping is unit-testable without a tmux server.
+	has          func(ctx context.Context, name string) (bool, error)
+	kill         func(ctx context.Context, name string) error
+	rename       func(ctx context.Context, oldName, newName string) error
+	setMuted     func(ctx context.Context, name string, muted bool) error
+	newWithAgent func(ctx context.Context, name, dir, cmd, agentID string) error
 	// startGrace is how long the create handlers watch a new session
 	// for an immediate exit (confirmStarted). Zero skips the check.
 	startGrace time.Duration
@@ -278,10 +283,12 @@ func newServer(cfg config.Config) *server {
 		enableClipboard: clipboard.EnableTmuxClipboard,
 		list:            tmux.List,
 		capture:         tmux.CapturePane,
+		captureANSI:     tmux.CapturePaneANSI,
 		pollBudget:      10 * time.Second,
 		paneTitle:       tmux.PaneTitle,
 		panes:           tmux.ListPanes,
 		capturePane:     tmux.CapturePaneID,
+		capturePaneANSI: tmux.CapturePaneIDANSI,
 		sendKeysPane:    tmux.SendKeysPane,
 		sendKeys:        tmux.SendKeys,
 		markSpinner:     tmux.SetSessionSpinner,
@@ -294,6 +301,7 @@ func newServer(cfg config.Config) *server {
 		kill:            tmux.Kill,
 		rename:          tmux.Rename,
 		setMuted:        tmux.SetSessionMuted,
+		newWithAgent:    tmux.NewWithAgent,
 		startGrace:      defaultStartGrace,
 		tokens:          daemon.NewTokenStore(),
 		events:          daemon.NewEventBus(),

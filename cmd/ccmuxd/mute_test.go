@@ -103,3 +103,25 @@ func TestPollOnce_MutedSessionSuppressesBell(t *testing.T) {
 		t.Errorf("sessionState.Muted = false, want true")
 	}
 }
+
+func TestListSessions_PreservesMutedFlag(t *testing.T) {
+	s := newServer(config.Defaults())
+	s.list = func(context.Context) ([]tmux.Session, error) {
+		return []tmux.Session{
+			{Name: "c-muted", Path: "/tmp/p", Muted: true},
+			{Name: "c-loud", Path: "/tmp/p2", Muted: false},
+		}, nil
+	}
+	rec := httptest.NewRecorder()
+	s.listSessions(rec, httptest.NewRequest(http.MethodGet, "/v1/sessions", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d (%s), want 200", rec.Code, rec.Body.String())
+	}
+	var got []daemon.SessionState
+	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(got) != 2 || !got[0].Muted || got[1].Muted {
+		t.Fatalf("listSessions Muted flags = %+v, want [true, false]", got)
+	}
+}
