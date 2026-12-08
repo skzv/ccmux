@@ -139,3 +139,48 @@ func (s *server) createProject(w http.ResponseWriter, r *http.Request) {
 		Host:    host,
 	})
 }
+
+// handleProjectAgent handles POST /v1/projects/agent: writes
+// <project>/.ccmux/agent for an existing project under Projects.Root so
+// remote clients (TUI `a`, CLI `ccmux project set-agent --host`, and
+// ccmux-mcp) can switch which coding agent launches on this host.
+func (s *server) handleProjectAgent(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req daemon.SetProjectAgentRequest
+	if err := decodeJSONBody(w, r, &req); err != nil {
+		http.Error(w, "decode: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	name := strings.TrimSpace(req.Project)
+	if name == "" {
+		http.Error(w, "project required", http.StatusBadRequest)
+		return
+	}
+	if err := project.ValidateName(name); err != nil {
+		http.Error(w, "project must be a single non-hidden path segment: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	agentID, ok := agent.ParseID(strings.TrimSpace(req.Agent))
+	if !ok {
+		http.Error(w, "unknown agent: "+strings.TrimSpace(req.Agent), http.StatusBadRequest)
+		return
+	}
+	dir := filepath.Join(project.ResolveRoot(s.cfg.Projects.Root), name)
+	if !requireDir(w, dir, "project") {
+		return
+	}
+	if err := project.SetAgent(dir, agentID); err != nil {
+		http.Error(w, "set agent: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	host, _ := os.Hostname()
+	writeJSON(w, daemon.SetProjectAgentResponse{
+		Project: name,
+		Path:    dir,
+		Agent:   string(agentID),
+		Host:    host,
+	})
+}

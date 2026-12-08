@@ -126,6 +126,9 @@ func Create(ctx context.Context, repoDir, branch, startPoint string) (Worktree, 
 	} else {
 		args = []string{"-C", repoDir, "worktree", "add", "-b", branch, wtPath}
 		if sp := strings.TrimSpace(startPoint); sp != "" {
+			if strings.HasPrefix(sp, "-") || strings.ContainsAny(sp, " \t\r\n") {
+				return Worktree{}, fmt.Errorf("invalid base ref %q", sp)
+			}
 			args = append(args, sp)
 		}
 	}
@@ -219,18 +222,28 @@ func ensureExcluded(commonDir string) error {
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	pattern := DirName + "/"
+	existing := map[string]bool{}
 	for _, line := range strings.Split(string(data), "\n") {
-		if strings.TrimSpace(line) == pattern || strings.TrimSpace(line) == DirName {
-			return nil
+		existing[strings.TrimSpace(line)] = true
+	}
+	var missing []string
+	for _, dir := range []string{DirName, ".ccmux"} {
+		pat := dir + "/"
+		if !existing[pat] && !existing[dir] {
+			missing = append(missing, pat)
 		}
+	}
+	if len(missing) == 0 {
+		return nil
 	}
 	var b strings.Builder
 	b.Write(data)
 	if len(data) > 0 && data[len(data)-1] != '\n' {
 		b.WriteByte('\n')
 	}
-	b.WriteString(pattern + "\n")
+	for _, pat := range missing {
+		b.WriteString(pat + "\n")
+	}
 	return os.WriteFile(excludePath, []byte(b.String()), 0o644)
 }
 

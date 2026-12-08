@@ -76,6 +76,7 @@ func (s *server) listSessions(w http.ResponseWriter, r *http.Request) {
 			State: string(t.state), PromptCount: t.promptCount,
 			Agent: string(agentID),
 			Seen:  t.seen,
+			Muted: ts.Muted,
 		})
 	}
 	s.mu.Unlock()

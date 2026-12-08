@@ -268,7 +268,7 @@ func (m *sessionsModel) previewFollowSelection() tea.Cmd {
 	}
 	m.clearPreview()
 	m.previewLoading = true
-	return capturePreviewCmd(*sel)
+	return capturePreviewCmd(*sel, m.hosts)
 }
 
 // clearPreview forgets the cached capture.
@@ -392,7 +392,7 @@ func (m sessionsModel) Update(msg tea.Msg) (sessionsModel, tea.Cmd) {
 			return m, nil
 		}
 		if sel := m.Selected(); sel != nil {
-			return m, tea.Batch(capturePreviewCmd(*sel), previewTickCmd(m.previewGen))
+			return m, tea.Batch(capturePreviewCmd(*sel, m.hosts), previewTickCmd(m.previewGen))
 		}
 		return m, previewTickCmd(m.previewGen)
 	}
@@ -543,7 +543,7 @@ func (m sessionsModel) Update(msg tea.Msg) (sessionsModel, tea.Cmd) {
 				m.previewScroll = 0
 				if sel := m.Selected(); sel != nil {
 					m.previewLoading = true
-					return m, tea.Batch(capturePreviewCmd(*sel), previewTickCmd(m.previewGen), m.previewSpinner.Tick)
+					return m, tea.Batch(capturePreviewCmd(*sel, m.hosts), previewTickCmd(m.previewGen), m.previewSpinner.Tick)
 				}
 				return m, previewTickCmd(m.previewGen)
 			}
@@ -628,7 +628,7 @@ func (m *sessionsModel) maybeRefreshPreview() tea.Cmd {
 	}
 	m.previewScroll = 0
 	m.previewLoading = true
-	return tea.Batch(capturePreviewCmd(*sel), m.previewSpinner.Tick)
+	return tea.Batch(capturePreviewCmd(*sel, m.hosts), m.previewSpinner.Tick)
 }
 
 // capturePreviewCmd reads the last N lines of the named session's
@@ -638,27 +638,30 @@ func (m *sessionsModel) maybeRefreshPreview() tea.Cmd {
 var capturePreviewCmd = realCapturePreviewCmd
 
 // realCapturePreviewCmd is the production pane capture. Local sessions
-// go through tmux directly; remote sessions are not yet wired (see the
-// sentinel below).
-func realCapturePreviewCmd(s daemon.SessionState) tea.Cmd {
+// go through tmux directly; remote sessions fetch GET
+// /v1/sessions/{name}/preview?ansi=1 from the peer's ccmuxd.
+func realCapturePreviewCmd(s daemon.SessionState, hosts []hostStatus) tea.Cmd {
+	host := sessionHostLabel(s)
+	hostsCopy := append([]hostStatus(nil), hosts...)
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		const lines = 120
 		// Local host: capture directly via tmux with ANSI SGR colors preserved.
-		if isLocalSessionHost(sessionHostLabel(s)) {
+		if isLocalSessionHost(host) {
 			out, err := tmux.CapturePaneANSI(ctx, s.Name, lines)
-			return previewLoadedMsg{Session: s.Name, Host: sessionHostLabel(s), Content: out, Err: err}
+			return previewLoadedMsg{Session: s.Name, Host: host, Content: out, Err: err}
 		}
-		// Remote: the daemon at the peer's address has a Preview method
-		// (same path the mobile clients and ccmux-mcp use). The host
-		// label here is the friendly name; the address resolution lives
-		// in the App's host registry, which the sessions model doesn't
-		// have. Until we plumb it in, mark the remote preview as
-		// unsupported — most users want the preview for "the agent on
-		// my mini," which IS local from the mini's TUI, so this is
-		// a small gap. Tracked in docs/01_Specs/01_Feature_Catalog.md.
-		return previewLoadedMsg{Session: s.Name, Host: sessionHostLabel(s), Err: errRemotePreviewNotWired}
+		hs := findRemoteHost(hostsCopy, host)
+		if hs == nil || hs.Address == "" {
+			return previewLoadedMsg{
+				Session: s.Name,
+				Host:    host,
+				Err:     fmt.Errorf(tr("no reachable daemon for host: %s"), hostLabel(host, hostsCopy)),
+			}
+		}
+		res, err := daemon.RemoteClient(hs.Address).PreviewANSI(ctx, s.Name, lines)
+		return previewLoadedMsg{Session: s.Name, Host: host, Content: res.Content, Err: err}
 	}
 }
 
@@ -670,18 +673,6 @@ var previewTickCmd = func(gen int) tea.Cmd {
 	return tea.Tick(1*time.Second, func(_ time.Time) tea.Msg {
 		return previewTickMsg{gen: gen}
 	})
-}
-
-// errRemotePreviewNotWired is the sentinel for "you toggled preview on
-// a remote session but we haven't wired the cross-host capture yet."
-// Surfaces as the message body in the preview pane so the user sees
-// why it's empty rather than a generic "no content."
-var errRemotePreviewNotWired = remotePreviewErr{}
-
-type remotePreviewErr struct{}
-
-func (remotePreviewErr) Error() string {
-	return tr("preview for remote sessions not yet supported — attach with Enter to view live content")
 }
 
 // View renders the sessions list with a detail pane for the selected

@@ -11,6 +11,7 @@ import (
 
 	"github.com/skzv/ccmux/internal/agent"
 	"github.com/skzv/ccmux/internal/config"
+	"github.com/skzv/ccmux/internal/daemon"
 	"github.com/skzv/ccmux/internal/project"
 	"github.com/skzv/ccmux/internal/tmux"
 	"github.com/skzv/ccmux/internal/tui/styles"
@@ -22,17 +23,32 @@ type newWorktreeSubmitMsg struct {
 	ProjectPath string
 	Branch      string
 	Agent       agent.ID
+
+	// Remote host addressing — zero for local projects.
+	Host     string
+	Address  string
+	DialHost string
+	User     string
+	SSHPort  int
+	Mosh     bool
 }
 
 type newWorktreeCancelMsg struct{}
 
 // worktreeFormModel is the modal opened by pressing `w` on a Git project
 // in the Projects screen. Creates a worktree at <project>/.worktrees/<branch>
-// and launches an isolated agent session there.
+// and launches an isolated agent session there (locally or on a remote host).
 type worktreeFormModel struct {
 	st          styles.Styles
 	projectName string
 	projectPath string
+	host        string
+	hostDisplay string
+	address     string
+	dialHost    string
+	user        string
+	sshPort     int
+	mosh        bool
 	branch      textinput.Model
 	focus       int // 0 branch, 1 agent
 	agents      []sessionAgentChoice
@@ -40,7 +56,7 @@ type worktreeFormModel struct {
 	err         string
 }
 
-func newWorktreeForm(st styles.Styles, p project.Project, commands agent.Commands) worktreeFormModel {
+func newWorktreeForm(st styles.Styles, p project.Project, hosts []hostStatus, commands agent.Commands) worktreeFormModel {
 	bi := textinput.New()
 	bi.Placeholder = tr("e.g. feat/auth or fix-cache")
 	bi.CharLimit = 96
@@ -58,15 +74,31 @@ func newWorktreeForm(st styles.Styles, p project.Project, commands agent.Command
 	}
 	idx := indexOfDefaultAgent(choices, string(p.Agent))
 
-	return worktreeFormModel{
+	host := projectHost(p)
+	f := worktreeFormModel{
 		st:          st,
 		projectName: p.Name,
 		projectPath: p.Path,
+		host:        host,
 		branch:      bi,
 		focus:       0,
 		agents:      choices,
 		agentIdx:    idx,
 	}
+	if host != "local" {
+		f.hostDisplay = hostLabel(host, hosts)
+		if hs := findRemoteHost(hosts, host); hs != nil {
+			f.address = hs.Address
+			f.dialHost = hs.DialHost
+			if f.dialHost == "" {
+				f.dialHost = dialAddrFor(*hs)
+			}
+			f.user = hs.User
+			f.sshPort = hs.SSHPort
+			f.mosh = hs.Mosh
+		}
+	}
+	return f
 }
 
 func (m worktreeFormModel) Update(msg tea.Msg) (worktreeFormModel, tea.Cmd) {
@@ -116,6 +148,12 @@ func (m worktreeFormModel) Update(msg tea.Msg) (worktreeFormModel, tea.Cmd) {
 					ProjectPath: m.projectPath,
 					Branch:      branch,
 					Agent:       chosen,
+					Host:        m.host,
+					Address:     m.address,
+					DialHost:    m.dialHost,
+					User:        m.user,
+					SSHPort:     m.sshPort,
+					Mosh:        m.mosh,
 				}
 			}
 		}
@@ -131,6 +169,13 @@ func (m worktreeFormModel) Update(msg tea.Msg) (worktreeFormModel, tea.Cmd) {
 func (m worktreeFormModel) View(width int) string {
 	st := m.st
 	title := st.Emphasis.Render(tr("New worktree") + " · " + m.projectName)
+	if m.host != "" && m.host != "local" {
+		label := m.hostDisplay
+		if label == "" {
+			label = m.host
+		}
+		title += " " + st.HostColor(m.host).Render("@"+label)
+	}
 	hint := st.Subtitle.Render(tr("Creates <project>/.worktrees/<branch> and opens a parallel agent session."))
 
 	branchLabel := st.Muted.Render(padLabel(tr("branch"), 8))
@@ -167,9 +212,33 @@ func (m worktreeFormModel) View(width int) string {
 
 // createWorktreeSessionCmd creates the worktree at <project>/.worktrees/<branch>,
 // writes its .ccmux/agent sidecar, starts a tmux session if needed, and returns
-// projectSessionReadyMsg so App attaches cleanly.
+// projectSessionReadyMsg (local) or remoteSessionStartedMsg (remote) so App
+// attaches cleanly.
 var createWorktreeSessionCmd = func(msg newWorktreeSubmitMsg, cfg config.Config) tea.Cmd {
 	return func() tea.Msg {
+		if msg.Host != "" && msg.Host != "local" {
+			if msg.Address == "" {
+				return toastMsg{Text: fmt.Sprintf(tr("no reachable daemon for host: %s"), msg.Host), Kind: toastError, Until: time.Now().Add(5 * time.Second)}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			res, err := daemon.RemoteClient(msg.Address).CreateWorktree(ctx, daemon.CreateWorktreeRequest{
+				Project: msg.Project,
+				Branch:  msg.Branch,
+				Agent:   string(msg.Agent),
+			})
+			if err != nil {
+				return toastMsg{Text: fmt.Sprintf(tr("worktree failed: %v"), err), Kind: toastError, Until: time.Now().Add(5 * time.Second)}
+			}
+			return remoteSessionStartedMsg{
+				SessionName: res.Session,
+				DialHost:    msg.DialHost,
+				User:        msg.User,
+				SSHPort:     msg.SSHPort,
+				Mosh:        msg.Mosh,
+			}
+		}
+
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		wt, err := worktree.Create(ctx, msg.ProjectPath, msg.Branch, "")

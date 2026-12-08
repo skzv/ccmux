@@ -156,10 +156,24 @@ func validPaneID(id string) bool {
 // pane id is refused, so the target can never be read as a session or
 // window spec.
 func CapturePaneID(ctx context.Context, paneID string, lines int) (string, error) {
+	return capturePaneID(ctx, paneID, lines, false)
+}
+
+// CapturePaneIDANSI is CapturePaneID with ANSI SGR color sequences preserved
+// (`tmux capture-pane -e -p`). Anything but a pane id is refused.
+func CapturePaneIDANSI(ctx context.Context, paneID string, lines int) (string, error) {
+	return capturePaneID(ctx, paneID, lines, true)
+}
+
+func capturePaneID(ctx context.Context, paneID string, lines int, ansi bool) (string, error) {
 	if !validPaneID(paneID) {
 		return "", fmt.Errorf("%w: %q", errBadPaneID, paneID)
 	}
-	args := []string{"capture-pane", "-p", "-t", paneID}
+	args := []string{"capture-pane"}
+	if ansi {
+		args = append(args, "-e")
+	}
+	args = append(args, "-p", "-t", paneID)
 	if lines > 0 {
 		args = append(args, "-S", fmt.Sprintf("-%d", lines))
 	}

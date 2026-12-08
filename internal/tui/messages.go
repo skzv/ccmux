@@ -232,6 +232,7 @@ type newProjectSubmitMsg struct {
 // detail pane reflects the new agent without waiting for the next
 // poll tick. Index is the projectsModel cursor at the time of switch.
 type projectAgentSwitchedMsg struct {
+	Host  string
 	Path  string
 	Agent agent.ID
 }
