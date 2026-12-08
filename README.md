@@ -320,17 +320,20 @@ Comment the file however you like. When ccmux saves it (a Settings row, `ccmux h
 ### 🎛️ Session management
 
 - Live dashboard of every agent session across every project, with state (active / idle / **needs_input**) and per-row agent tags
-- One-key attach, kill, rename — applies a styled tmux status bar so you always know where you are
+- One-key attach, kill, rename, **Quick Reply** (`i` / `ccmux send <session> <text...>`), and **per-session notification mute** (`m` / `ccmux mute <session> [--off]`, persisted via `@ccmux_muted`)
+- **Live ANSI preview** (`p`) with 120-line scrollable scrollback (`Ctrl-u` / `Ctrl-d` / `PgUp` / `PgDn` / `G` / mouse wheel) — works seamlessly on both local and remote Tailscale sessions
+- **Global `Ctrl-P` quick-jump / command palette** — fuzzy-jump straight to any session, project across hosts, or action (including live theme cycling) from any screen
 - `/` filters the session list by name, project, host, or agent — Enter attaches to the highlighted match, `esc` clears. Same match from the CLI: `ccmux list --filter <text>`
 - Two projects with the same folder name (`~/Projects/api` and `~/work/api`) get separate sessions. Whichever started first keeps `c-api`, the other gets `c-api-<tag>`, and ccmux matches each one to its project by directory
 - Per-session "keep awake" pin — the daemon holds a sleep-prevention lock while any pinned or active session is alive
 - **Three sleep-prevention modes** — `safe`, `dangerous`, `very_dangerous` (sudo-gated; system-wide override that survives lid-close)
 
-### 🏗️ New projects
+### 🏗️ New projects & Git worktrees
 
 - `ccmux new <name>` — creates the directory + starts the agent (`--agent`, else `agents.default` from config, else Claude). **No CLAUDE.md, no docs/ tree, no git init.** Bootstrapping is the agent's job. From a script (no terminal), `new`, `resume` and `shell` start the session and print `created <name>; attach with: ccmux attach <name>` instead of attaching.
+- **Parallel Git worktrees (`w` / `ccmux worktree new|list|remove [--host <name>]`)** — press `w` on any local or remote Git project to list, attach, create, or remove linked worktrees under `<project>/.worktrees/<branch>` (automatically added to `.git/info/exclude` alongside `.ccmux/`), with `⎇ <branch>` badges on session rows.
 - **Open a project = see its history.** Enter on a project lists running sessions _and_ past conversations.
-- **Conversations list hides automation noise.** Headless `claude -p` / SDK runs and `codex exec` invocations are filtered by default. Press `H` to toggle. Antigravity transcripts carry no headless tag, so those are always shown.
+- **Conversations list hides automation noise.** Headless `claude -p` / SDK runs and `codex exec` invocations are filtered by default. Press `H` to toggle. Antigravity transcripts are read natively from `~/.gemini/antigravity-cli/` (SQLite conversation summaries + `transcript.jsonl` / `transcript_full.jsonl` with real token usage).
 - **Create on any device.** Press `n` in Projects, pick a host, the remote daemon does the work.
 - **Every subdirectory of your projects root shows up** — no marker file required. `git · CLAUDE · docs/` tags tell you which dirs are real software projects vs scratch dirs.
 
@@ -381,18 +384,18 @@ Comment the file however you like. When ccmux saves it (a Settings row, `ccmux h
 - **Local** — manages tmux sessions on this machine; prevents sleep while sessions are active
 - **Server** — daemon binds an HTTP API to your Tailscale interface for remote ccmux clients
 - **Mixed** — dashboard shows local + remote sessions, color-coded by origin
-- Same from a shell: `ccmux list`, `new`, `attach`, `preview`, `kill` and `rename` take `--host <name>` for any host you added with `ccmux host add` (or from the Network tab via `a` add / `x` remove / `P` pair QR / `D` daemon restart). `ccmux kill --host mini api` kills the mini's `api` session, not yours. Also: `ccmux project set-agent <project> <agent>`, `ccmux config get|set|list`, and `ccmux read-conversation <id>`
+- Same from a shell: `ccmux list`, `new`, `attach`, `preview`, `send`, `mute`, `kill`, `rename`, `project set-agent`, and `worktree new|list|remove` all take `--host <name>` for any host you added with `ccmux host add` (or from the Network tab via `a` add / `x` remove / `P` pair QR / `D` daemon restart). `ccmux kill --host mini api` kills the mini's `api` session, not yours. Also: `ccmux config get|set|list` and `ccmux read-conversation <id>`
 
 ### 🩺 Setup, doctor, update
 
 - `ccmux setup` — interactive wizard, checks every dep, offers `brew install` for missing pieces; `--yes` runs it non-interactively for scripts, and the first launch on a fresh machine offers to run it for you
-- `ccmux doctor` — non-interactive health check (great for scripting)
+- `ccmux doctor` — non-interactive health check (bins, agents, PATH, `gh`, Moshi, OSC 52 clipboard, theme config, and SSH hosts)
 - `ccmux update` — pulls the git checkout, rebuilds, reloads ccmuxd
 - `ccmux uninstall` — clean removal, never touches your projects; from Claude Code's config it only removes its own MCP entry
 
 ### 🎨 Quality of life
 
-- Catppuccin Mocha by default; Dracula / Nord / Gruvbox / Tokyo Night planned
+- **6 built-in themes** (`catppuccin-mocha`, `catppuccin-latte` light mode, `tokyo-night`, `dracula`, `nord`, `gruvbox`) — live hot-switching from Settings, `Ctrl-P`, or `ccmux config set theme <name>` (including Glamour markdown colors)
 - `?` opens contextual key help on every screen
 - Vim-style (`h/j/k/l`) and arrow keys both work
 - Auto-switches to a curated narrow-terminal layout under 120 cols (phone mode) — reference detail is dropped so the essentials fit a phone screen

@@ -61,7 +61,7 @@ func TestHelpOverlay_FitsAndScrolls(t *testing.T) {
 	// A terminal tall enough shows everything with no scroll hint.
 	a := newHomeApp(t, 120, 50, 3)
 	a, _ = updateApp(t, a, keyMsg("?"))
-	if out := ansi.Strip(a.View()); strings.Contains(out, "scroll") || !strings.Contains(out, "press ? or esc to close") {
+	if out := ansi.Strip(a.View()); strings.Contains(out, "↑↓ scroll") || !strings.Contains(out, "press ? or esc to close") {
 		t.Errorf("tall terminal: help should fit without scrolling:\n%s", out)
 	}
 }

@@ -363,6 +363,7 @@ func (a App) Init() tea.Cmd {
 		detectMoshiCmd(),
 		tickEvery(2 * time.Second),
 		usageTick(),
+		a.dashboard.Init(),
 		a.projectsM.Init(),
 		a.agentsM.Init(),
 		// Kick the Moshi-probe spinner so the Settings screen has

@@ -29,6 +29,7 @@ import (
 	"github.com/skzv/ccmux/internal/setupwizard"
 	"github.com/skzv/ccmux/internal/sshsetup"
 	"github.com/skzv/ccmux/internal/tmux"
+	"github.com/skzv/ccmux/internal/tui/styles"
 )
 
 // newAttachCmd: `ccmux attach [project]`
@@ -785,6 +786,16 @@ func runDoctor() error {
 	fmt.Println("Clipboard (cross-device copy/paste via OSC 52):")
 	checkClipboardForDoctor()
 
+	// Theme configuration check — verify config.toml's theme names one of
+	// the built-in palettes so typos surface clearly.
+	fmt.Println()
+	fmt.Println("Theme:")
+	themeLine, themeOK := themeDoctorLine(cfg.Theme)
+	fmt.Println(themeLine)
+	if !themeOK {
+		bad++
+	}
+
 	// SSH bootstrap status for every configured remote host. The
 	// common failure modes are subtle ("key auth not set up yet",
 	// "sshd off on the remote", "Tailscale not routing") and the
@@ -819,6 +830,21 @@ func runDoctor() error {
 		os.Exit(bad)
 	}
 	return nil
+}
+
+// themeDoctorLine validates cfg.Theme against the built-in TUI palettes.
+func themeDoctorLine(raw string) (string, bool) {
+	names := styles.ThemeNames()
+	theme := strings.TrimSpace(raw)
+	if theme == "" {
+		return fmt.Sprintf("  ✓ %s (default)", names[0]), true
+	}
+	for _, n := range names {
+		if strings.EqualFold(theme, n) {
+			return fmt.Sprintf("  ✓ %s", n), true
+		}
+	}
+	return fmt.Sprintf("  ✗ unknown theme %q (valid: %s)", safeField(theme), strings.Join(names, ", ")), false
 }
 
 // doctorBinCheck is one "is <bin> on PATH" doctor line.

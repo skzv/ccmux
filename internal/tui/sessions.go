@@ -447,6 +447,18 @@ func (m sessionsModel) Update(msg tea.Msg) (sessionsModel, tea.Cmd) {
 		return m, cmd
 	}
 
+	if mm, ok := msg.(tea.MouseMsg); ok {
+		if m.showPreview && mm.Action == tea.MouseActionPress {
+			switch mm.Button {
+			case tea.MouseButtonWheelUp:
+				m.scrollPreview(3)
+			case tea.MouseButtonWheelDown:
+				m.scrollPreview(-3)
+			}
+		}
+		return m, nil
+	}
+
 	if km, ok := msg.(tea.KeyMsg); ok {
 		// Filter mode: only the arrow keys move the cursor (j/k are
 		// letters the user may be typing); every other key edits the
@@ -957,11 +969,15 @@ func (m sessionsModel) renderDetail(width int, narrow bool) string {
 	if sel.Project != "" {
 		subtitle += " · " + sel.Project
 	}
+	stateText := stateGlyph(m.st, sel.State) + " " + sel.State
+	if sel.Muted {
+		stateText += "  " + m.st.Muted.Render("⊘ "+tr("muted"))
+	}
 	lines := []string{
 		m.st.Emphasis.Render(sel.Name),
 		m.st.Muted.Render(subtitle),
 		"",
-		row(0, stateGlyph(m.st, sel.State)+" "+sel.State),
+		row(0, stateText),
 		// Pane border + padding take 4 columns.
 		row(1, truncate(summarizePath(sel.Path), width-4-labelW)),
 		row(2, attached),
@@ -988,11 +1004,15 @@ func (m sessionsModel) renderDetailNarrow(sel daemon.SessionState, width int) st
 	labels := []string{tr("state"), tr("project"), tr("attached")}
 	labelW := labelColumn(0, 0, labels...) + 1
 	row := func(i int, value string) string { return padLabel(labels[i], labelW) + value }
+	stateText := stateGlyph(m.st, sel.State) + " " + sel.State
+	if sel.Muted {
+		stateText += "  " + m.st.Muted.Render("⊘ "+tr("muted"))
+	}
 	lines := []string{
 		m.st.Emphasis.Render(sel.Name),
 		m.st.Muted.Render(tr("on") + " " + hostLabel(sessionHostLabel(sel), m.hosts)),
 		"",
-		row(0, stateGlyph(m.st, sel.State)+" "+sel.State),
+		row(0, stateText),
 		row(1, sel.Project),
 		row(2, attached),
 		m.st.Muted.Render(tr("detach: press ") + detectedPrefix() + tr(" then d")),
