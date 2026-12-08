@@ -759,6 +759,7 @@ func (m projectsModel) HelpBarProps(width int) components.HelpBarProps {
 			{Key: "n", Label: tr("new"), Priority: 7},
 			{Key: "i", Label: tr("info"), Priority: 7},
 			{Key: "/", Label: tr("filter"), Priority: 6},
+			{Key: "w", Label: tr("worktrees"), Priority: 5},
 			{Key: "a", Label: tr("switch agent"), Priority: 5},
 			{Key: "c", Label: tr("conversations"), Priority: 4},
 			{Key: "r", Label: tr("refresh"), Priority: 3},
@@ -784,6 +785,11 @@ func (m projectsModel) renderDetail(width, height int) string {
 	} else {
 		detected = strings.TrimLeft(detected, " ")
 	}
+	actions := m.st.Key.Render("a") + " " + m.st.Muted.Render(tr("switch agent")) + "   " +
+		m.st.Key.Render("i") + " " + m.st.Muted.Render(tr("full project info"))
+	if p.HasGit {
+		actions += "   " + m.st.Key.Render("w") + " " + m.st.Muted.Render(tr("worktrees"))
+	}
 	lines := []string{
 		m.st.Emphasis.Render(p.Name) + "   " + m.st.HostColor(host).Render("● "+hostLabel(host, m.hosts)),
 		m.st.Muted.Render(summarizePath(p.Path)),
@@ -792,8 +798,7 @@ func (m projectsModel) renderDetail(width, height int) string {
 		padLabel(tr("agent"), 10) + m.st.AgentAccent(p.Agent).Render("• ") + m.st.Emphasis.Render(agentDisplay),
 		padLabel(tr("detected"), 10) + detected,
 		"",
-		m.st.Key.Render("a") + " " + m.st.Muted.Render(tr("switch agent")) + "   " +
-			m.st.Key.Render("i") + " " + m.st.Muted.Render(tr("full project info")),
+		actions,
 	}
 	return m.st.Pane.Width(width - 2).Height(height - 2).Render(strings.Join(lines, "\n"))
 }

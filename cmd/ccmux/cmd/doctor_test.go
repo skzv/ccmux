@@ -157,3 +157,15 @@ func TestProbeResultLine_NoNetworkOmitsPort(t *testing.T) {
 		t.Errorf("no-network line should not name a port (none was dialed); got %q", line)
 	}
 }
+
+func TestThemeDoctorLine(t *testing.T) {
+	if line, ok := themeDoctorLine(""); !ok || !strings.Contains(line, "catppuccin-mocha (default)") {
+		t.Errorf("empty theme = (%q, %v), want default healthy", line, ok)
+	}
+	if line, ok := themeDoctorLine("catppuccin-latte"); !ok || !strings.Contains(line, "✓ catppuccin-latte") {
+		t.Errorf("valid theme = (%q, %v), want healthy", line, ok)
+	}
+	if line, ok := themeDoctorLine("solarized-bogus"); ok || !strings.Contains(line, "unknown theme") || !strings.Contains(line, "tokyo-night") {
+		t.Errorf("invalid theme = (%q, %v), want unhealthy with valid list", line, ok)
+	}
+}

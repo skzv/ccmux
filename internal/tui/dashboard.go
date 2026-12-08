@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/bubbles/spinner"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
@@ -66,11 +67,21 @@ type dashboardModel struct {
 	// renders no row; Enabled=true with ErrMsg shows why the figure is
 	// missing instead of a silent blank.
 	openRouter daemon.OpenRouterSpend
+
+	// usageSpinner animates while initial transcript usage is loading.
+	// Stops re-arming once usage or ccusage arrives.
+	usageSpinner spinner.Model
 }
 
 func newDashboard(st styles.Styles, km Keymap) dashboardModel {
-	return dashboardModel{st: st, km: km, cfg: config.Defaults()}
+	sp := spinner.New()
+	sp.Spinner = spinner.MiniDot
+	sp.Style = lipgloss.NewStyle().Foreground(st.Semantic.Accent)
+	return dashboardModel{st: st, km: km, cfg: config.Defaults(), usageSpinner: sp}
 }
+
+// Init kicks the dashboard usage-loading spinner.
+func (m dashboardModel) Init() tea.Cmd { return m.usageSpinner.Tick }
 
 // SetConfig propagates the user config so the usage panel can pick up
 // subscription tier and dashboard preferences.
@@ -112,6 +123,14 @@ func (m *dashboardModel) SetUpdateAvailable(r selfupdate.Result) {
 }
 
 func (m dashboardModel) Update(msg tea.Msg) (dashboardModel, tea.Cmd) {
+	if _, ok := msg.(spinner.TickMsg); ok {
+		if m.usage != nil || m.ccusage != nil {
+			return m, nil
+		}
+		var cmd tea.Cmd
+		m.usageSpinner, cmd = m.usageSpinner.Update(msg)
+		return m, cmd
+	}
 	return m, nil
 }
 
@@ -144,9 +163,12 @@ func (m dashboardModel) HelpBarProps(width int) components.HelpBarProps {
 			{Key: "q", Label: tr("quit"), Priority: 10},
 			{Key: "enter", Label: tr("attach"), Priority: 8},
 			{Key: "n", Label: tr("new"), Priority: 7},
+			{Key: "i", Label: tr("reply"), Priority: 6},
 			{Key: "x", Label: tr("kill"), Priority: 6},
-			{Key: "u", Label: tr("usage"), Priority: 5},
 			{Key: "p", Label: tr("preview"), Priority: 5},
+			{Key: "m", Label: tr("mute"), Priority: 5},
+			{Key: "u", Label: tr("usage"), Priority: 5},
+			{Key: "Ctrl-p", Label: tr("jump"), Priority: 4},
 			{Key: "/", Label: tr("filter"), Priority: 4},
 			{Key: "R", Label: tr("rename"), Priority: 4},
 			{Key: "r", Label: tr("refresh"), Priority: 3},
@@ -352,7 +374,7 @@ func (m dashboardModel) usagePanel(width int) string {
 		return st.Pane.Width(width - 2).MaxWidth(width).Render(strings.Join([]string{
 			st.Emphasis.Render(tr("Usage")),
 			"",
-			st.Muted.Render(tr("(loading transcripts…)")),
+			m.usageSpinner.View() + " " + st.Muted.Render(tr("(loading transcripts…)")),
 		}, "\n"))
 	}
 
@@ -578,7 +600,7 @@ func (m dashboardModel) renderUsageOverlay(st styles.Styles, width, height int) 
 	}
 
 	if m.usage == nil && m.ccusage == nil {
-		lines = append(lines, st.Muted.Render(tr("(loading transcripts…)")))
+		lines = append(lines, m.usageSpinner.View()+" "+st.Muted.Render(tr("(loading transcripts…)")))
 	}
 
 	// Subscription tier + the (est.) caveat. Sourced per-agent so a

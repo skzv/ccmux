@@ -199,7 +199,7 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// returns early, so any model left out of the fan-out has its
 		// spinner frozen on frame 0 (the Conversations/Notes/Cursor
 		// bug) — add new spinner owners here.
-		var scmd, pcmd, ncmd, ccmd, nocmd, acmd, sesscmd tea.Cmd
+		var scmd, pcmd, ncmd, ccmd, nocmd, acmd, sesscmd, dcmd tea.Cmd
 		a.settings, scmd = a.settings.Update(msg)
 		a.projectsM, pcmd = a.projectsM.Update(msg)
 		a.network, ncmd = a.network.Update(msg)
@@ -207,7 +207,8 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.notes, nocmd = a.notes.Update(msg)
 		a.agentsM, acmd = a.agentsM.Update(msg)
 		a.sessionsM, sesscmd = a.sessionsM.Update(msg)
-		return a, tea.Batch(scmd, pcmd, ncmd, ccmd, nocmd, acmd, sesscmd)
+		a.dashboard, dcmd = a.dashboard.Update(msg)
+		return a, tea.Batch(scmd, pcmd, ncmd, ccmd, nocmd, acmd, sesscmd, dcmd)
 
 	case conversationDeletedMsg:
 		if msg.Err != nil {
@@ -836,6 +837,10 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if isWheelMsg(msg) {
 			var cmd tea.Cmd
 			switch a.screen {
+			case ScreenSessions:
+				if a.sessionsM.showPreview && !a.sessionsM.capturesInput() {
+					a.sessionsM, cmd = a.sessionsM.Update(msg)
+				}
 			case ScreenNotes:
 				a.notes, cmd = a.notes.Update(msg)
 			case ScreenAgents:

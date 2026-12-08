@@ -25,6 +25,7 @@ func globalHelp(km Keymap) []HelpItem {
 	switchHint := first + "-" + last + " / F" + first + "-F" + last
 	return []HelpItem{
 		{switchHint, tr("switch screens")},
+		{"Ctrl-p", tr("quick jump (sessions, projects, commands)")},
 		{"?", tr("this help")},
 		{"T", tr("re-open the first-run tour")},
 		{"M", tr("matrix 🐇")},
@@ -52,7 +53,10 @@ func helpForScreen(s Screen, km Keymap) []HelpItem {
 			{"/", tr("filter sessions by name, project, host or agent (esc to clear, enter to attach to top match)")},
 			{"enter", tr("attach (Ctrl-b then d to detach back to ccmux)")},
 			{helpKey(km.NewItem), tr("new session")},
+			{helpKey(km.QuickReply), tr("quick reply (send text + Enter without attaching)")},
 			{helpKey(km.Preview), tr("toggle a live preview of the selected session")},
+			{"Ctrl-u / Ctrl-d / G / wheel", tr("scroll live preview (G jumps to bottom)")},
+			{helpKey(km.Mute), tr("toggle notification mute for selected session")},
 			{helpKey(km.Kill), tr("kill selected session")},
 			{helpKey(km.Rename), tr("rename selected session")},
 			{"u", tr("open the full usage overlay")},
@@ -64,7 +68,8 @@ func helpForScreen(s Screen, km Keymap) []HelpItem {
 			{"/", tr("filter projects by name (esc to clear, enter to attach to top match)")},
 			{"enter", tr("attach to (or create) that project's session")},
 			{"n", tr("scaffold a new project (modal form)")},
-			{"a", tr("switch the selected project's agent (local only)")},
+			{"w", tr("manage Git worktrees (list, attach, create, remove)")},
+			{"a", tr("switch the selected project's agent (local or remote)")},
 			{"i", tr("open the full project-info overlay")},
 			{"c", tr("show conversations for this project")},
 			{"r", tr("refresh projects + sessions")},

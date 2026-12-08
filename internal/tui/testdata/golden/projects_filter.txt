@@ -6,7 +6,7 @@
 │ on local                                                 │ │ agent     • Claude Code                                 │
 │ ▌ • ccmux   [git] [CLAUDE] [docs/]                       │ │ detected  [git] [CLAUDE] [docs/]                        │
 │   • ccmux-website   [git] [CLAUDE]                       │ │                                                         │
-│                                                          │ │ a switch agent   i full project info                    │
+│                                                          │ │ a switch agent   i full project info   w worktrees      │
 │                                                          │ │                                                         │
 │                                                          │ │                                                         │
 │                                                          │ │                                                         │
@@ -37,4 +37,4 @@
 │                                                          │ │                                                         │
 │                                                          │ │                                                         │
 ╰──────────────────────────────────────────────────────────╯ ╰─────────────────────────────────────────────────────────╯
-? help · q quit · enter attach · n new · i info · / filter · a switch agent · c conversations · r refresh · 1-7 screens 
+? help · q quit · enter attach · n new · i info · / filter · w worktrees · a switch agent · c conversations · r refresh 
