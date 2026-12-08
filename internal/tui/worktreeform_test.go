@@ -51,26 +51,42 @@ func TestProjects_WKeyOpensWorktreeModalForGitProject(t *testing.T) {
 		{Name: "notes-only", Path: "/tmp/notes-only", HasGit: false, Agent: agent.IDClaude},
 	})
 
-	// On git project: opens worktree modal.
+	// On git project: opens worktree manager modal; `n` opens create form.
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}})
-	if m.worktreeForm == nil || !m.capturesInput() {
-		t.Fatal("pressing w on a git project should open worktreeForm and capture input")
+	if m.worktreeMgr == nil || !m.capturesInput() {
+		t.Fatal("pressing w on a git project should open worktreeMgr and capture input")
 	}
 
-	// Esc dismisses it.
-	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	// `n` inside manager opens the create form modal.
+	m, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+	if cmd != nil {
+		m, _ = m.Update(cmd())
+	}
+	if m.worktreeForm == nil {
+		t.Fatal("pressing n in worktreeMgr should open worktreeForm")
+	}
+
+	// Esc dismisses create form, second Esc dismisses manager.
+	m, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
 	if cmd != nil {
 		m, _ = m.Update(cmd())
 	}
 	if m.worktreeForm != nil {
 		t.Fatal("esc should dismiss worktreeForm")
 	}
+	m, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	if cmd != nil {
+		m, _ = m.Update(cmd())
+	}
+	if m.worktreeMgr != nil {
+		t.Fatal("second esc should dismiss worktreeMgr")
+	}
 
 	// On non-git project: does not open modal, emits warning toast.
 	m.cursor = 1
 	m, cmd = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}})
-	if m.worktreeForm != nil {
-		t.Fatal("non-git project should not open worktreeForm")
+	if m.worktreeMgr != nil || m.worktreeForm != nil {
+		t.Fatal("non-git project should not open worktree modal")
 	}
 	if cmd == nil {
 		t.Fatal("expected toast cmd for non-git project")
@@ -153,10 +169,20 @@ func TestRemoteProject_WorktreeAndAgentSwitch(t *testing.T) {
 		t.Errorf("SetProjectAgent did not update remote project agent: got %q, want %q", m.projects[0].Agent, switched.Agent)
 	}
 
-	// `w` on remote git project opens worktree form tagged with remote host and submits remoteSessionStartedMsg.
+	// `w` on remote git project opens worktree manager tagged with @mini; `n` opens create form.
 	m, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}})
+	if m.worktreeMgr == nil {
+		t.Fatal("expected worktreeMgr for remote git project")
+	}
+	if !strings.Contains(m.worktreeMgr.View(80, 24), "@mini") {
+		t.Errorf("remote worktree manager should display @mini badge: %s", m.worktreeMgr.View(80, 24))
+	}
+	m, newCmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'n'}})
+	if newCmd != nil {
+		m, _ = m.Update(newCmd())
+	}
 	if m.worktreeForm == nil {
-		t.Fatal("expected worktreeForm for remote git project")
+		t.Fatal("expected worktreeForm after pressing n in remote worktreeMgr")
 	}
 	if !strings.Contains(m.worktreeForm.View(80), "@mini") {
 		t.Errorf("remote worktree modal should display @mini badge: %s", m.worktreeForm.View(80))

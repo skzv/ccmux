@@ -432,10 +432,34 @@ func (a App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case newWorktreeSubmitMsg:
 		a.projectsM.worktreeForm = nil
+		a.projectsM.worktreeMgr = nil
 		return a, createWorktreeSessionCmd(msg, a.cfg)
 
 	case newWorktreeCancelMsg:
 		a.projectsM.worktreeForm = nil
+		return a, nil
+
+	case worktreesLoadedMsg:
+		var cmd tea.Cmd
+		a.projectsM, cmd = a.projectsM.Update(msg)
+		return a, cmd
+
+	case worktreeRemovedMsg:
+		var cmd tea.Cmd
+		a.projectsM, cmd = a.projectsM.Update(msg)
+		if msg.Err != nil {
+			a.toasts.Set(toastError, fmt.Sprintf(tr("remove worktree failed: %v"), msg.Err), 5*time.Second)
+			return a, cmd
+		}
+		a.toasts.Set(toastSuccess, fmt.Sprintf(tr("removed worktree %s"), msg.Branch), 3*time.Second)
+		return a, tea.Batch(cmd, a.refreshSessionsCmd())
+
+	case worktreeAttachMsg:
+		a.projectsM.worktreeMgr = nil
+		return a, attachWorktreeCmd(msg, a.cfg)
+
+	case worktreeManagerCancelMsg:
+		a.projectsM.worktreeMgr = nil
 		return a, nil
 
 	case renameSessionSubmitMsg:
