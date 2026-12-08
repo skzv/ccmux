@@ -9,6 +9,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/skzv/ccmux/internal/daemon"
 	"github.com/skzv/ccmux/internal/remoteattach"
 )
 
@@ -31,19 +32,23 @@ func (a App) attachSelectedSession() (App, tea.Cmd) {
 	if sel == nil {
 		return a, nil
 	}
+	return a.attachSession(*sel)
+}
+
+func (a App) attachSession(sel daemon.SessionState) (App, tea.Cmd) {
 	if dbg := debugLogger(); dbg != nil {
 		names := make([]string, len(a.sessions))
 		for i, s := range a.sessions {
 			names[i] = s.Name
 		}
-		dbg.Printf("attachSelectedSession: cursor=%d name=%q all=%v",
+		dbg.Printf("attachSession: cursor=%d name=%q all=%v",
 			a.sessionsM.cursor, sel.Name, names)
 	}
 
 	// Local sessions resolved by the helper that handles the
 	// nested-tmux case. Only rows refresh marked local count: a peer
 	// that shares this machine's hostname is still a remote host.
-	if isLocalSessionHost(sessionHostLabel(*sel)) {
+	if isLocalSessionHost(sessionHostLabel(sel)) {
 		label := sel.Project
 		if label == "" {
 			label = sel.Name
@@ -54,7 +59,7 @@ func (a App) attachSelectedSession() (App, tea.Cmd) {
 
 	// Explicit cfg.Hosts entries carry full SSH/Mosh details.
 	for i := range a.cfg.Hosts {
-		if a.cfg.Hosts[i].Name == sessionHostLabel(*sel) {
+		if a.cfg.Hosts[i].Name == sessionHostLabel(sel) {
 			h := &a.cfg.Hosts[i]
 			target := h.Address
 			if h.User != "" {
@@ -101,7 +106,7 @@ func (a App) attachSelectedSession() (App, tea.Cmd) {
 	// because most users put `eval $(brew shellenv)` in their zshrc,
 	// not their zprofile.)
 	for _, hs := range a.hosts {
-		if hs.key() == sessionHostLabel(*sel) && hs.Discovered {
+		if hs.key() == sessionHostLabel(sel) && hs.Discovered {
 			dial := hs.DialHost
 			if dial == "" {
 				dial = dialAddrFor(hs)

@@ -58,7 +58,10 @@ func (a App) attachOrCreateForSelectedProject() (App, tea.Cmd) {
 	if sel == nil {
 		return a, nil
 	}
-	p := *sel
+	return a.attachOrCreateProject(*sel)
+}
+
+func (a App) attachOrCreateProject(p project.Project) (App, tea.Cmd) {
 	host := projectHost(p)
 	// Flip the loading overlay up front — both the local and remote
 	// paths run a tmux.List + conversations walk that can take a

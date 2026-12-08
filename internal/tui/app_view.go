@@ -141,6 +141,9 @@ func (a App) View() string {
 	if a.helpOpen {
 		return a.renderHelpOverlay(a.width, a.height)
 	}
+	if a.palette.IsOpen() {
+		return a.palette.View(a.width, a.height)
+	}
 	if a.usageOpen {
 		return a.dashboard.renderUsageOverlay(a.styles, a.width, a.height)
 	}

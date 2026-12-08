@@ -24,6 +24,7 @@ type Keymap struct {
 	Enter   key.Binding
 	Back    key.Binding
 	Help    key.Binding
+	Palette key.Binding
 	Quit    key.Binding
 	Refresh key.Binding
 
@@ -63,6 +64,7 @@ func DefaultKeymap() Keymap {
 		Enter:   key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", tr("select"))),
 		Back:    key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", tr("back"))),
 		Help:    key.NewBinding(key.WithKeys("?"), key.WithHelp("?", tr("help"))),
+		Palette: key.NewBinding(key.WithKeys("ctrl+p"), key.WithHelp("Ctrl-p", tr("quick jump"))),
 		Quit:    key.NewBinding(key.WithKeys("ctrl+c", "q"), key.WithHelp("q", tr("quit"))),
 		Refresh: key.NewBinding(key.WithKeys("r"), key.WithHelp("r", tr("refresh"))),
 

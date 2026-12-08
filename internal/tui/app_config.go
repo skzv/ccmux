@@ -97,6 +97,7 @@ func (a *App) applyStyles(st styles.Styles) {
 	a.agentsM.SetStyles(st)
 	a.settings.SetStyles(st)
 	a.network.st = st
+	a.palette.st = st
 	a.tour.st = st
 	if a.sshWizard != nil {
 		a.sshWizard.st = st

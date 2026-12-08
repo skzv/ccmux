@@ -190,6 +190,7 @@ type App struct {
 	projectInfoOpen  bool                       // `i` on Projects opens the per-project info overlay; esc/i closes
 	settingsInfoOpen bool                       // `i` on Settings opens the version/paths/last-save overlay; esc/i closes
 	pair             pairModal                  // `P` on Network/Settings opens the mobile pairing QR overlay
+	palette          paletteModel               // `Ctrl-P` opens the global quick-jump / command palette
 	tour             tourModel                  // first-run interactive tour; re-openable with T
 	lastRefresh      time.Time
 	daemonOnline     bool
@@ -237,7 +238,7 @@ func (a App) modalCapturingText() bool {
 		return true
 	}
 	// App-owned overlays.
-	if a.tour.Active() || a.helpOpen || a.usageOpen || a.convPreview.IsOpen() || a.projectInfoOpen || a.settingsInfoOpen || a.pair.IsOpen() {
+	if a.tour.Active() || a.helpOpen || a.usageOpen || a.convPreview.IsOpen() || a.projectInfoOpen || a.settingsInfoOpen || a.pair.IsOpen() || a.palette.IsOpen() {
 		return true
 	}
 	return a.activeScreenCapturesInput()
@@ -300,6 +301,7 @@ func New(cfg config.Config, version string) App {
 		agentsM:        newAgents(st, km),
 		settings:       newSettings(st, km, cfg, version),
 		network:        newNetwork(st, km),
+		palette:        newPalette(st),
 		tour:           newTour(st),
 		matrix:         newMatrix(),
 		sshWizard:      newSSHWizard(st),
