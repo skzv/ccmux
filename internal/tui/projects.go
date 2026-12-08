@@ -30,6 +30,7 @@ type projectsModel struct {
 	projects     []project.Project
 	cursor       int
 	form         *newProjectFormModel
+	worktreeMgr  *worktreeManagerModel
 	worktreeForm *worktreeFormModel
 	menu         *projectMenuModel
 
@@ -199,7 +200,7 @@ func (m projectsModel) FilterActive() bool { return m.filterActive }
 // App.modalCapturingText — extend this when adding a new modal to
 // the Projects screen.
 func (m projectsModel) capturesInput() bool {
-	return m.form != nil || m.worktreeForm != nil || m.menu != nil || m.FilterActive()
+	return m.form != nil || m.worktreeMgr != nil || m.worktreeForm != nil || m.menu != nil || m.FilterActive()
 }
 
 // enterFilter focuses the textinput. Idempotent.
@@ -245,14 +246,35 @@ func (m *projectsModel) SetSessions(s []daemon.SessionState) {
 func (m projectsModel) Init() tea.Cmd { return m.spin.Tick }
 
 func (m projectsModel) Update(msg tea.Msg) (projectsModel, tea.Cmd) {
-	// Spinner advances only while initial discovery is still loading.
+	// Spinner advances only while initial discovery or the worktree modal is loading.
 	if _, ok := msg.(spinner.TickMsg); ok {
-		if m.loaded {
+		var cmds []tea.Cmd
+		if !m.loaded {
+			var cmd tea.Cmd
+			m.spin, cmd = m.spin.Update(msg)
+			cmds = append(cmds, cmd)
+		}
+		if m.worktreeMgr != nil && (m.worktreeMgr.loading || m.worktreeMgr.removing) {
+			wm, cmd := m.worktreeMgr.Update(msg)
+			m.worktreeMgr = &wm
+			cmds = append(cmds, cmd)
+		}
+		if len(cmds) == 0 {
 			return m, nil
 		}
-		var cmd tea.Cmd
-		m.spin, cmd = m.spin.Update(msg)
-		return m, cmd
+		return m, tea.Batch(cmds...)
+	}
+
+	// Async worktree messages always reach worktreeMgr even if another
+	// sub-modal (like worktreeForm) is temporarily on top.
+	switch msg.(type) {
+	case worktreesLoadedMsg, worktreeRemovedMsg:
+		if m.worktreeMgr != nil {
+			wm, cmd := m.worktreeMgr.Update(msg)
+			m.worktreeMgr = &wm
+			return m, cmd
+		}
+		return m, nil
 	}
 
 	// Menu modal: lists the project's sessions + conversations. App
@@ -296,7 +318,7 @@ func (m projectsModel) Update(msg tea.Msg) (projectsModel, tea.Cmd) {
 		return m, cmd
 	}
 
-	// Worktree modal: route keys here while open.
+	// Worktree create form modal: route keys here while open.
 	if m.worktreeForm != nil {
 		switch msg := msg.(type) {
 		case newWorktreeCancelMsg:
@@ -304,10 +326,30 @@ func (m projectsModel) Update(msg tea.Msg) (projectsModel, tea.Cmd) {
 			return m, nil
 		case newWorktreeSubmitMsg:
 			m.worktreeForm = nil
+			m.worktreeMgr = nil
 			return m, func() tea.Msg { return msg }
 		}
 		f, cmd := m.worktreeForm.Update(msg)
 		m.worktreeForm = &f
+		return m, cmd
+	}
+
+	// Worktree manager modal: list, attach, create (`n`), remove (`x`).
+	if m.worktreeMgr != nil {
+		switch msg := msg.(type) {
+		case worktreeManagerCancelMsg:
+			m.worktreeMgr = nil
+			return m, nil
+		case worktreeManagerNewMsg:
+			f := newWorktreeForm(m.st, msg.Project, m.hosts, m.agentCommands)
+			m.worktreeForm = &f
+			return m, textinput.Blink
+		case worktreeAttachMsg:
+			m.worktreeMgr = nil
+			return m, func() tea.Msg { return msg }
+		}
+		wm, cmd := m.worktreeMgr.Update(msg)
+		m.worktreeMgr = &wm
 		return m, cmd
 	}
 
@@ -402,9 +444,9 @@ func (m projectsModel) Update(msg tea.Msg) (projectsModel, tea.Cmd) {
 						}
 					}
 				}
-				f := newWorktreeForm(m.st, *sel, m.hosts, m.agentCommands)
-				m.worktreeForm = &f
-				return m, textinput.Blink
+				wm, cmd := newWorktreeManager(m.st, *sel, m.hosts, m.sessions)
+				m.worktreeMgr = &wm
+				return m, cmd
 			}
 		case km.String() == "a":
 			// Switch the selected project's agent. Cycles through
@@ -583,6 +625,10 @@ func (m projectsModel) View(width, height int) string {
 	if m.worktreeForm != nil {
 		formW := minInt(80, width-4)
 		return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, m.worktreeForm.View(formW))
+	}
+	if m.worktreeMgr != nil {
+		mgrW := minInt(84, width-4)
+		return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, m.worktreeMgr.View(mgrW, height))
 	}
 	if m.menu != nil {
 		menuW := minInt(80, width-4)
